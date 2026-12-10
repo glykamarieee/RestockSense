@@ -1,6 +1,6 @@
-const STORAGE_KEY = 'rs_v3_dispensers';
-const LOGS_KEY = 'rs_v3_logs';
-const DEMO_KEY = 'rs_v3_global_demo';
+const STORAGE_KEY = 'rs_v4_dispensers';
+const LOGS_KEY = 'rs_v4_logs';
+const DEMO_KEY = 'rs_v4_global_demo';
 const HISTORY_MAX = 50;
 const POLL_MS = 100;
 
@@ -20,7 +20,7 @@ function createDefaultDispensers() {
   const legacyFull = parseFloat(localStorage.getItem('rs_soap_fullGrams')) || 500;
   const legacyBottle = parseFloat(localStorage.getItem('rs_soap_bottleGrams')) || 0;
   const legacyHalf = parseFloat(localStorage.getItem('rs_soap_halfPct')) || 50;
-  const legacyEmpty = parseFloat(localStorage.getItem('rs_soap_emptyPct')) || 15;
+  const legacyEmpty = parseFloat(localStorage.getItem('rs_soap_emptyPct')) || 20;
 
   return [
     {
@@ -129,21 +129,27 @@ function getDispenserMetrics(d) {
   const t = d.telemetry;
   const full = Math.max(1, Number(d.fullGrams) || 500);
   const bottle = Math.max(0, Number(d.bottleGrams) || 0);
+  const capacity = Math.max(1, full - bottle);
   const halfThreshold = Number(d.halfPct) || 50;
-  const emptyThreshold = Number(d.emptyPct) || 15;
+  const emptyThreshold = Number(d.emptyPct) || 20;
 
   const netSoap = Math.max(0, t.weightGrams - bottle);
-  const pct = Math.min(100, Math.max(0, Math.round((netSoap / full) * 100)));
+  const pct = Math.min(100, Math.max(0, Math.round((netSoap / capacity) * 100)));
 
   let status = 'offline';
   let label = 'OFFLINE';
   let color = '#64748b';
   let desc = 'Device unreachable';
 
-  if (t.online) {
+  if (t.online && !t.hx711Ready) {
+    status = 'error';
+    label = 'SENSOR ERROR';
+    color = '#ef4444';
+    desc = 'HX711 not detected — check wiring';
+  } else if (t.online) {
     const tier = getGranularTier(pct);
     label = tier.label;
-    desc = tier.desc;
+    desc = pct <= emptyThreshold ? `${tier.desc} (LOW SUPPLY ≤ ${emptyThreshold}%)` : tier.desc;
 
     if (pct <= emptyThreshold) {
       status = 'empty';
@@ -227,14 +233,16 @@ async function pollSingleDispenser(id, skipRender = false) {
   }
 
   const m = getDispenserMetrics(d);
-  if (d.telemetry.online) {
+  if (d.telemetry.online && d.telemetry.hx711Ready) {
     d.telemetry.history.push(m.netSoap);
     if (d.telemetry.history.length > HISTORY_MAX) d.telemetry.history.shift();
   }
 
   if (prevStatus && prevStatus !== m.status) {
-    if (m.status === 'empty') {
-      addLog('empty', d.name, `Dropped to EMPTY (${m.pct}%, ${m.netSoap.toFixed(1)} g). Refill needed.`);
+    if (m.status === 'error') {
+      addLog('offline', d.name, 'HX711 sensor communication error — check wiring.');
+    } else if (m.status === 'empty') {
+      addLog('empty', d.name, `LOW SUPPLY: Dropped to ${m.pct}% (${m.netSoap.toFixed(1)} g). Refill needed.`);
     } else if (m.status === 'half' && prevStatus === 'full') {
       addLog('half', d.name, `Reached HALF threshold (${m.pct}%, ${m.netSoap.toFixed(1)} g).`);
     } else if (m.status === 'offline') {
@@ -379,11 +387,11 @@ function renderFleet() {
               <rect x="20" y="${fillY}" width="60" height="${fillH}" fill="${m.color}"/>
             </g>
             <rect x="20" y="45" width="60" height="98" rx="14" fill="none" stroke="#94a3b8" stroke-width="2.5"/>
-            <text x="50" y="102" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="800">${d.telemetry.online ? m.pct + '%' : '--'}</text>
+            <text x="50" y="102" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="800">${(d.telemetry.online && d.telemetry.hx711Ready) ? m.pct + '%' : '--'}</text>
           </svg>
 
           <div class="dc-metrics">
-            <div class="dc-grams">${d.telemetry.online ? m.netSoap.toFixed(1) : '--'} <span>g soap</span></div>
+            <div class="dc-grams">${(d.telemetry.online && d.telemetry.hx711Ready) ? m.netSoap.toFixed(1) : '--'} <span>g soap</span></div>
             <div class="dc-sub">
               <span class="dot ${connDotClass}" style="display:inline-block;vertical-align:middle;margin-right:4px;"></span>
               ${connLabel} · ${escapeHtml(d.url)}
@@ -495,20 +503,21 @@ function renderDetailView() {
   document.getElementById('dHxDot').className = t.hx711Ready ? 'dot ok' : 'dot warn';
   document.getElementById('dHxText').textContent = t.hx711Ready ? 'HX711: Ready' : 'HX711: Not Ready';
 
-  document.getElementById('dNetGrams').textContent = t.online ? m.netSoap.toFixed(1) : '--';
-  document.getElementById('dTotalGrams').textContent = t.online ? `${t.weightGrams.toFixed(1)} g` : '--';
-  document.getElementById('dRawVal').textContent = t.online ? t.raw : '--';
+  const validReading = t.online && t.hx711Ready;
+  document.getElementById('dNetGrams').textContent = validReading ? m.netSoap.toFixed(1) : '--';
+  document.getElementById('dTotalGrams').textContent = validReading ? `${t.weightGrams.toFixed(1)} g` : '--';
+  document.getElementById('dRawVal').textContent = validReading ? t.raw : '--';
   document.getElementById('dCalFactor').textContent = t.online ? t.calibrationFactor : '--';
-  document.getElementById('dBottlePct').textContent = t.online ? `${m.pct}%` : '--';
+  document.getElementById('dBottlePct').textContent = validReading ? `${m.pct}%` : '--';
 
-  const fillH = t.online ? (m.pct / 100) * 98 : 0;
+  const fillH = validReading ? (m.pct / 100) * 98 : 0;
   const liq = document.getElementById('dSoapLiquid');
   liq.setAttribute('y', (143 - fillH).toFixed(1));
   liq.setAttribute('height', fillH.toFixed(1));
   liq.setAttribute('fill', m.color);
 
   const bar = document.getElementById('dSoapBar');
-  bar.style.width = (t.online ? m.pct : 0) + '%';
+  bar.style.width = (validReading ? m.pct : 0) + '%';
   bar.style.background = m.color;
 
   const badge = document.getElementById('dLevelBadge');
@@ -588,13 +597,38 @@ function renderAlertsView() {
 }
 
 // ---------- Actions ----------
-function markRestocked(id) {
+async function fetchCloudLogs() {
+  try {
+    const res = await fetch('/api/logs', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.logs) && data.logs.length > 0) {
+      eventLogs = data.logs;
+      saveLogs();
+      renderAlertsView();
+    }
+  } catch {}
+}
+
+async function markRestocked(id) {
   const d = dispensers.find(item => item.id === id);
   if (!d) return;
   if (globalDemo || d.simulated) {
-    d.simWeight = d.bottleGrams + d.fullGrams;
+    d.simWeight = Math.max(d.bottleGrams, d.fullGrams);
   }
-  addLog('restocked', d.name, `Marked as restocked (target full soap: ${d.fullGrams} g).`);
+  const msg = `Staff confirmed refill (full dispenser weight: ${d.fullGrams} g).`;
+  addLog('restocked', d.name, msg);
+  try {
+    await fetch('/api/restock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dispenserName: d.name,
+        eventType: 'restocked',
+        message: msg
+      })
+    });
+  } catch {}
   pollSingleDispenser(id);
 }
 
@@ -801,6 +835,7 @@ function escapeHtml(str) {
 // ---------- Boot ----------
 loadState();
 renderAll();
+fetchCloudLogs();
 pollAllDispensers();
 const effectivePollMs = POLL_MS;
 document.getElementById('pollingText').textContent = `Polling ${effectivePollMs}ms`;

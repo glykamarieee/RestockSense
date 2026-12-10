@@ -200,8 +200,8 @@
                 <div id="dSoapBar" class="progress-fill"></div>
               </div>
               <div class="zone-labels">
-                <span>EMPTY (0–<span id="dLblEmpty">15</span>%)</span>
-                <span>HALF (<span id="dLblHalfLow">15</span>–<span id="dLblHalfHigh">50</span>%)</span>
+                <span>LOW SUPPLY (0–<span id="dLblEmpty">20</span>%)</span>
+                <span>HALF (<span id="dLblHalfLow">20</span>–<span id="dLblHalfHigh">50</span>%)</span>
                 <span>FULL (&gt;<span id="dLblFull">50</span>%)</span>
               </div>
 
@@ -233,11 +233,11 @@
                   <input id="cfgUrl" type="text" placeholder="http://192.168.0.106" oninput="saveDetailConfig()">
                 </div>
                 <div class="field">
-                  <label for="cfgFullGrams">Full Soap Weight (g)</label>
+                  <label for="cfgFullGrams">Full Dispenser Weight (g)</label>
                   <input id="cfgFullGrams" type="number" min="1" oninput="saveDetailConfig()">
                 </div>
                 <div class="field">
-                  <label for="cfgBottleGrams">Empty Bottle Weight (g)</label>
+                  <label for="cfgBottleGrams">Empty Dispenser Weight (g)</label>
                   <input id="cfgBottleGrams" type="number" min="0" oninput="saveDetailConfig()">
                 </div>
                 <div class="field">

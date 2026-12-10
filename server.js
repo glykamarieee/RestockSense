@@ -22,6 +22,7 @@ let latestTelemetry = {
 
 let lastSupabaseWriteMs = 0;
 let pendingCommand = null;
+let cloudLogs = [];
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -89,9 +90,10 @@ async function syncToSupabase(payload) {
 
     const full = Math.max(1, Number(dispenser.full_grams) || 500);
     const bottle = Math.max(0, Number(dispenser.bottle_grams) || 0);
+    const capacity = Math.max(1, full - bottle);
     const netSoap = Math.max(0, Number(payload.weightGrams || 0) - bottle);
-    const pct = Math.min(100, Math.max(0, Math.round((netSoap / full) * 100)));
-    const status = pct <= (Number(dispenser.empty_pct) || 15)
+    const pct = Math.min(100, Math.max(0, Math.round((netSoap / capacity) * 100)));
+    const status = pct <= (Number(dispenser.empty_pct) || 20)
       ? 'empty'
       : pct <= (Number(dispenser.half_pct) || 50)
         ? 'half'
@@ -131,6 +133,87 @@ const server = http.createServer((req, res) => {
   if (reqPath === '/api/data' && req.method === 'GET') {
     const isOnline = latestTelemetry.receivedAt > 0 && (Date.now() - latestTelemetry.receivedAt) < OFFLINE_TIMEOUT_MS;
     sendJson(res, 200, { ...latestTelemetry, online: isOnline });
+    return;
+  }
+
+  if (reqPath === '/api/logs' && req.method === 'GET') {
+    if (SUPABASE_URL && SUPABASE_KEY) {
+      fetch(`${SUPABASE_URL}/rest/v1/restock_logs?select=id,event_type,message,created_at,dispensers(name)&order=created_at.desc&limit=100`, {
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      })
+        .then(r => (r.ok ? r.json() : []))
+        .then(rows => {
+          const formatted = rows.map(row => ({
+            id: String(row.id),
+            iso: row.created_at,
+            time: new Date(row.created_at).toLocaleTimeString(),
+            type: row.event_type,
+            dispenserName: row.dispensers?.name || 'RestockSense Dispenser',
+            message: row.message
+          }));
+          sendJson(res, 200, { logs: formatted });
+        })
+        .catch(() => sendJson(res, 200, { logs: cloudLogs }));
+    } else {
+      sendJson(res, 200, { logs: cloudLogs });
+    }
+    return;
+  }
+
+  if (reqPath === '/api/restock' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 8192) req.destroy();
+    });
+    req.on('end', async () => {
+      try {
+        const data = JSON.parse(body || '{}');
+        const deviceKey = String(data.deviceKey || latestTelemetry.deviceKey || 'restocksense-01');
+        const dispenserName = String(data.dispenserName || 'RestockSense Dispenser');
+        const eventType = String(data.eventType || 'restocked');
+        const message = String(data.message || 'Staff confirmed soap dispenser restocked.');
+        const entry = {
+          id: String(Date.now()),
+          iso: new Date().toISOString(),
+          time: new Date().toLocaleTimeString(),
+          type: eventType,
+          dispenserName,
+          message
+        };
+        cloudLogs.unshift(entry);
+        if (cloudLogs.length > 150) cloudLogs.length = 150;
+
+        if (SUPABASE_URL && SUPABASE_KEY) {
+          const headers = {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${SUPABASE_KEY}`,
+            'Content-Type': 'application/json'
+          };
+          const lookupRes = await fetch(
+            `${SUPABASE_URL}/rest/v1/dispensers?device_key=eq.${encodeURIComponent(deviceKey)}&select=id`,
+            { headers }
+          );
+          if (lookupRes.ok) {
+            const rows = await lookupRes.json();
+            if (rows[0]) {
+              await fetch(`${SUPABASE_URL}/rest/v1/restock_logs`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  dispenser_id: rows[0].id,
+                  event_type: eventType,
+                  message
+                })
+              });
+            }
+          }
+        }
+        sendJson(res, 200, { success: true, entry });
+      } catch {
+        sendJson(res, 400, { success: false, message: 'Invalid JSON payload' });
+      }
+    });
     return;
   }
 

@@ -1,6 +1,6 @@
-const STORAGE_KEY = 'rs_v2_dispensers';
-const LOGS_KEY = 'rs_v2_logs';
-const DEMO_KEY = 'rs_v2_global_demo';
+const STORAGE_KEY = 'rs_v3_dispensers';
+const LOGS_KEY = 'rs_v3_logs';
+const DEMO_KEY = 'rs_v3_global_demo';
 const HISTORY_MAX = 50;
 const POLL_MS = 250;
 
@@ -14,8 +14,9 @@ let activeDetailId = null;
 
 // ---------- Initialization & Persistence ----------
 function createDefaultDispensers() {
-  const legacyUrl = localStorage.getItem('rs_url') || 'http://192.168.0.106';
-  const legacyName = localStorage.getItem('rs_soap_itemName') || 'Main Restroom — Dispenser 1';
+  const isHttps = window.location.protocol === 'https:';
+  const defaultUrl = isHttps ? window.location.origin : (localStorage.getItem('rs_url') || window.location.origin);
+  const legacyName = localStorage.getItem('rs_soap_itemName') || 'RestockSense Dispenser';
   const legacyFull = parseFloat(localStorage.getItem('rs_soap_fullGrams')) || 500;
   const legacyBottle = parseFloat(localStorage.getItem('rs_soap_bottleGrams')) || 0;
   const legacyHalf = parseFloat(localStorage.getItem('rs_soap_halfPct')) || 50;
@@ -25,53 +26,14 @@ function createDefaultDispensers() {
     {
       id: 'disp-1',
       name: legacyName,
-      location: '1F Main Lobby',
-      url: legacyUrl,
+      location: 'Main Dispenser',
+      url: defaultUrl,
       fullGrams: legacyFull,
       bottleGrams: legacyBottle,
       halfPct: legacyHalf,
       emptyPct: legacyEmpty,
       simulated: false,
       simWeight: 420,
-      telemetry: makeEmptyTelemetry()
-    },
-    {
-      id: 'disp-2',
-      name: '2F Kitchenette Sink',
-      location: 'Building A · Floor 2',
-      url: 'http://192.168.0.107',
-      fullGrams: 500,
-      bottleGrams: 45,
-      halfPct: 50,
-      emptyPct: 15,
-      simulated: true,
-      simWeight: 230,
-      telemetry: makeEmptyTelemetry()
-    },
-    {
-      id: 'disp-3',
-      name: 'Engineering Lab Wash',
-      location: 'Building B · Room 104',
-      url: 'http://192.168.0.108',
-      fullGrams: 500,
-      bottleGrams: 45,
-      halfPct: 50,
-      emptyPct: 15,
-      simulated: true,
-      simWeight: 95,
-      telemetry: makeEmptyTelemetry()
-    },
-    {
-      id: 'disp-4',
-      name: '3F West Restroom',
-      location: 'Building A · Floor 3',
-      url: 'http://192.168.0.109',
-      fullGrams: 500,
-      bottleGrams: 45,
-      halfPct: 50,
-      emptyPct: 15,
-      simulated: true,
-      simWeight: 495,
       telemetry: makeEmptyTelemetry()
     }
   ];
@@ -211,21 +173,24 @@ async function pollSingleDispenser(id, skipRender = false) {
     d.telemetry.lastUpdated = Date.now();
   } else {
     const base = (d.url || '').trim().replace(/\/+$/, '');
+    const isCloud = !base || base === window.location.origin || base === 'cloud';
+    const dataUrl = isCloud ? '/api/data' : (base + '/data');
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1200);
-      const res = await fetch(base + '/data', { cache: 'no-store', signal: ctrl.signal });
+      const timer = setTimeout(() => ctrl.abort(), 1500);
+      const res = await fetch(dataUrl, { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
 
-      d.telemetry.online = true;
-      d.telemetry.hx711Ready = Boolean(data.hx711Ready);
+      const isOnline = isCloud ? Boolean(data.online) : true;
+      d.telemetry.online = isOnline;
+      d.telemetry.hx711Ready = isOnline ? Boolean(data.hx711Ready) : false;
       d.telemetry.weightGrams = Number(data.weightGrams || 0);
       d.telemetry.raw = data.raw ?? 0;
       d.telemetry.calibrationFactor = data.calibrationFactor ?? -7050;
       d.telemetry.ssid = data.ssid || '--';
-      d.telemetry.ip = data.ip || base;
+      d.telemetry.ip = data.ip || base || '--';
       d.telemetry.lastUpdated = Date.now();
     } catch {
       d.telemetry.online = false;

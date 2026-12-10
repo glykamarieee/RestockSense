@@ -18,6 +18,8 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include "HX711.h"
 
 // ---------- Pins ----------
@@ -47,6 +49,7 @@ float currentWeightGrams = 0.0f;
 long currentRawReading = 0;
 unsigned long lastScaleReadMs = 0;
 unsigned long lastScaleSuccessMs = 0;
+unsigned long lastCloudPushMs = 0;
 
 bool isHx711Connected() {
   return (lastScaleSuccessMs > 0 && (millis() - lastScaleSuccessMs < 1500));
@@ -696,6 +699,41 @@ void loop() {
         lastScaleSuccessMs = millis();
         Serial.printf("[HX711] Weight: %.2f g (raw: %ld)\n", currentWeightGrams, currentRawReading);
       }
+    }
+  }
+
+  // Push telemetry to Cloud Website URL every 1000ms when connected
+  if (cloudUrl.length() > 0 && WiFi.status() == WL_CONNECTED && (millis() - lastCloudPushMs >= 1000)) {
+    lastCloudPushMs = millis();
+    String endpoint = cloudUrl + "/api/telemetry";
+    String ipStr = WiFi.localIP().toString();
+    String payload = "{\"deviceKey\":" + jsonString(deviceKey.length() > 0 ? deviceKey.c_str() : "restocksense-01") +
+                     ",\"weightGrams\":" + String(currentWeightGrams, 2) +
+                     ",\"raw\":" + String(currentRawReading) +
+                     ",\"calibrationFactor\":" + String(calibrationFactor, 2) +
+                     ",\"hx711Ready\":" + String(isHx711Connected() ? "true" : "false") +
+                     ",\"wifiConnected\":true" +
+                     ",\"ssid\":" + jsonString(WiFi.SSID().c_str()) +
+                     ",\"ip\":" + jsonString(ipStr.c_str()) + "}";
+
+    HTTPClient http;
+    http.setTimeout(3000);
+    bool began = false;
+    WiFiClientSecure secureClient;
+    WiFiClient plainClient;
+    if (endpoint.startsWith("https://")) {
+      secureClient.setInsecure();
+      began = http.begin(secureClient, endpoint);
+    } else {
+      began = http.begin(plainClient, endpoint);
+    }
+    if (began) {
+      http.addHeader("Content-Type", "application/json");
+      int code = http.POST(payload);
+      if (code <= 0 || code >= 400) {
+        Serial.printf("[Cloud] POST %s -> %d\n", endpoint.c_str(), code);
+      }
+      http.end();
     }
   }
 

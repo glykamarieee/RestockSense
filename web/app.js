@@ -2,7 +2,7 @@ const STORAGE_KEY = 'rs_v3_dispensers';
 const LOGS_KEY = 'rs_v3_logs';
 const DEMO_KEY = 'rs_v3_global_demo';
 const HISTORY_MAX = 50;
-const POLL_MS = 250;
+const POLL_MS = 150;
 
 let dispensers = [];
 let eventLogs = [];
@@ -144,11 +144,18 @@ function getDispenserMetrics(d) {
   return { netSoap, pct, status, label, color, desc };
 }
 
+let isPolling = false;
+
 // ---------- Polling & Simulation ----------
 async function pollAllDispensers() {
-  if (globalPaused) return;
-  await Promise.all(dispensers.map(d => pollSingleDispenser(d.id, true)));
-  renderAll();
+  if (globalPaused || isPolling) return;
+  isPolling = true;
+  try {
+    await Promise.all(dispensers.map(d => pollSingleDispenser(d.id, true)));
+    renderAll();
+  } finally {
+    isPolling = false;
+  }
 }
 
 async function pollSingleDispenser(id, skipRender = false) {
@@ -779,6 +786,6 @@ function escapeHtml(str) {
 loadState();
 renderAll();
 pollAllDispensers();
-const effectivePollMs = window.location.protocol === 'https:' ? 1000 : POLL_MS;
+const effectivePollMs = POLL_MS;
 document.getElementById('pollingText').textContent = `Polling ${effectivePollMs}ms`;
 setInterval(pollAllDispensers, effectivePollMs);

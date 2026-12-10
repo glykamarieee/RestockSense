@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RestockSense — Facility Handsoap &amp; Supply Monitor</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+            <rect width="36" height="36" rx="10" fill="url(#rsGrad)"/>
+            <path d="M15 9h6v3h-6zM13 14a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v11a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V14z" fill="#082f49"/>
+            <path d="M14.5 20.5h7v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-4z" fill="#38bdf8"/>
+            <defs>
+              <linearGradient id="rsGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#38bdf8"/>
+                <stop offset="1" stop-color="#22c55e"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">RestockSense</div>
+          <div class="brand-sub">Facility IoT Monitor</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu" aria-label="Primary">
+        <button class="nav-item active" data-view="fleet" onclick="switchView('fleet')">
+          <span class="nav-icon">⊞</span>
+          <span>Fleet Overview</span>
+        </button>
+        <button class="nav-item" data-view="detail" onclick="switchView('detail')">
+          <span class="nav-icon">◈</span>
+          <span>Live Dispenser</span>
+        </button>
+        <button class="nav-item" data-view="alerts" onclick="switchView('alerts')">
+          <span class="nav-icon">⚑</span>
+          <span>Restock Alerts</span>
+          <span class="nav-badge" id="alertNavBadge" hidden>0</span>
+        </button>
+        <button class="nav-item" data-view="calibrate" onclick="switchView('calibrate')">
+          <span class="nav-icon">⚖</span>
+          <span>Calibration &amp; Setup</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="demo-toggle-card">
+          <div class="demo-toggle-row">
+            <span>Demo Simulation</span>
+            <label class="switch">
+              <input type="checkbox" id="demoModeToggle" onchange="toggleGlobalDemo(this.checked)">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p class="demo-hint">Simulates live soap usage when ESP32 hardware is offline.</p>
+        </div>
+        <button class="btn-secondary btn-sm btn-full" onclick="openAddModal()">+ Add Dispenser</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle Menu">☰</button>
+          <div>
+            <h1 id="pageTitle">Fleet Overview</h1>
+            <p id="pageSubtitle" class="topbar-sub">Real-time handsoap levels across all monitored dispensers</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="pill" id="pollingStatusPill">
+            <span class="dot ok" id="pollingDot"></span>
+            <span id="pollingText">Polling 250ms</span>
+          </span>
+          <button class="btn-secondary btn-sm" id="globalPauseBtn" onclick="toggleGlobalPause()">Pause</button>
+          <button class="btn-primary btn-sm" onclick="openAddModal()">+ Add Dispenser</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- VIEW 1: FLEET OVERVIEW -->
+        <section id="view-fleet" class="view active">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Dispensers</div>
+              <div class="kpi-value" id="kpiTotal">0</div>
+              <div class="kpi-meta" id="kpiOnlineMeta">0 online</div>
+            </div>
+            <div class="kpi-card kpi-empty">
+              <div class="kpi-label">Needs Refill (Empty)</div>
+              <div class="kpi-value" id="kpiEmpty">0</div>
+              <div class="kpi-meta">Immediate action</div>
+            </div>
+            <div class="kpi-card kpi-half">
+              <div class="kpi-label">Running Low (Half)</div>
+              <div class="kpi-value" id="kpiHalf">0</div>
+              <div class="kpi-meta">Plan restock</div>
+            </div>
+            <div class="kpi-card kpi-full">
+              <div class="kpi-label">Healthy (Full)</div>
+              <div class="kpi-value" id="kpiFull">0</div>
+              <div class="kpi-meta">Optimal level</div>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="filter-tabs" role="tablist">
+              <button class="filter-tab active" data-filter="all" onclick="setFleetFilter('all')">All</button>
+              <button class="filter-tab" data-filter="empty" onclick="setFleetFilter('empty')">Empty</button>
+              <button class="filter-tab" data-filter="half" onclick="setFleetFilter('half')">Half</button>
+              <button class="filter-tab" data-filter="full" onclick="setFleetFilter('full')">Full</button>
+              <button class="filter-tab" data-filter="offline" onclick="setFleetFilter('offline')">Offline</button>
+            </div>
+            <div class="search-wrap">
+              <input id="fleetSearch" type="search" placeholder="Search dispenser or location..." oninput="renderFleet()">
+            </div>
+          </div>
+
+          <div id="fleetGrid" class="fleet-grid"></div>
+        </section>
+
+        <!-- VIEW 2: LIVE DISPENSER DETAIL -->
+        <section id="view-detail" class="view">
+          <div class="detail-header-bar card">
+            <div class="detail-selector">
+              <label for="detailSelect">Active Dispenser</label>
+              <select id="detailSelect" onchange="selectDetailDispenser(this.value)"></select>
+            </div>
+            <div class="detail-conn-group">
+              <span class="pill">
+                <span id="dConnDot" class="dot"></span>
+                <span id="dConnText">Connecting...</span>
+              </span>
+              <span class="pill">
+                <span id="dHxDot" class="dot"></span>
+                <span id="dHxText">HX711: --</span>
+              </span>
+              <a id="dWifiLink" href="#" target="_blank" rel="noopener">
+                <button class="btn-secondary btn-sm" type="button">Wi-Fi Portal</button>
+              </a>
+              <a id="dRawLink" href="#" target="_blank" rel="noopener">
+                <button class="btn-secondary btn-sm" type="button">Raw JSON</button>
+              </a>
+            </div>
+          </div>
+
+          <div class="detail-grid">
+            <!-- Left: Bottle & Readout -->
+            <div class="card">
+              <div class="card-title">
+                <div>
+                  <span id="dName">Handsoap Dispenser</span>
+                  <span id="dLocation" class="muted-tag"></span>
+                </div>
+                <span id="dModeTag" class="pill">LIVE</span>
+              </div>
+
+              <div class="soap-hero">
+                <svg class="bottle-box" viewBox="0 0 100 155" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <clipPath id="detailBottleClip">
+                      <rect x="20" y="45" width="60" height="98" rx="14"/>
+                    </clipPath>
+                  </defs>
+                  <rect x="44" y="8" width="12" height="18" rx="2" fill="#94a3b8"/>
+                  <path d="M 44 10 L 72 10 L 76 16 L 56 16 Z" fill="#cbd5e1"/>
+                  <rect x="38" y="26" width="24" height="12" rx="3" fill="#64748b"/>
+                  <rect x="34" y="38" width="32" height="8" rx="2" fill="#475569"/>
+                  <g clip-path="url(#detailBottleClip)">
+                    <rect x="20" y="45" width="60" height="98" fill="#0f172a"/>
+                    <rect id="dSoapLiquid" x="20" y="143" width="60" height="0" fill="#22c55e" style="transition: y 0.2s, height 0.2s, fill 0.2s;"/>
+                  </g>
+                  <rect x="20" y="45" width="60" height="98" rx="14" fill="none" stroke="#94a3b8" stroke-width="2.5"/>
+                  <line x1="24" y1="94" x2="36" y2="94" stroke="#64748b" stroke-width="1.5" stroke-dasharray="2,2"/>
+                  <text id="dBottlePct" x="50" y="102" text-anchor="middle" fill="#f8fafc" font-size="15" font-weight="800">0%</text>
+                </svg>
+
+                <div class="soap-stats">
+                  <div id="dLevelBadge" class="level-badge level-empty">EMPTY</div>
+                  <div class="weight-readout">
+                    <span id="dNetGrams" class="weight-num">0.0</span>
+                    <span class="weight-unit">g soap</span>
+                  </div>
+                  <div class="sub-metrics">
+                    <div>Scale Total: <strong id="dTotalGrams">0.0 g</strong></div>
+                    <div>Raw ADC: <strong id="dRawVal">0</strong></div>
+                    <div>Cal Factor: <strong id="dCalFactor">--</strong></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="progress-track">
+                <div id="dSoapBar" class="progress-fill"></div>
+              </div>
+              <div class="zone-labels">
+                <span>EMPTY (0–<span id="dLblEmpty">15</span>%)</span>
+                <span>HALF (<span id="dLblHalfLow">15</span>–<span id="dLblHalfHigh">50</span>%)</span>
+                <span>FULL (&gt;<span id="dLblFull">50</span>%)</span>
+              </div>
+
+              <div class="actions">
+                <button id="dTareBtn" class="btn-warn" onclick="tareActiveDispenser()">Tare (Zero Scale)</button>
+                <button class="btn-primary" onclick="markRestocked(activeDetailId)">Mark Restocked</button>
+                <button class="btn-secondary" onclick="pollSingleDispenser(activeDetailId)">Refresh Now</button>
+              </div>
+              <div id="dActionMsg" class="notice"></div>
+            </div>
+
+            <!-- Right: Settings for Selected Dispenser -->
+            <div class="card">
+              <div class="card-title">
+                <span>Dispenser Configuration</span>
+                <button class="btn-danger-ghost btn-sm" onclick="deleteDispenser(activeDetailId)">Remove</button>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="cfgName">Dispenser Name</label>
+                  <input id="cfgName" type="text" oninput="saveDetailConfig()">
+                </div>
+                <div class="field">
+                  <label for="cfgLocation">Facility Location</label>
+                  <input id="cfgLocation" type="text" oninput="saveDetailConfig()">
+                </div>
+                <div class="field field-span2">
+                  <label for="cfgUrl">ESP32 Device URL</label>
+                  <input id="cfgUrl" type="text" placeholder="http://192.168.0.106" oninput="saveDetailConfig()">
+                </div>
+                <div class="field">
+                  <label for="cfgFullGrams">Full Soap Weight (g)</label>
+                  <input id="cfgFullGrams" type="number" min="1" oninput="saveDetailConfig()">
+                </div>
+                <div class="field">
+                  <label for="cfgBottleGrams">Empty Bottle Weight (g)</label>
+                  <input id="cfgBottleGrams" type="number" min="0" oninput="saveDetailConfig()">
+                </div>
+                <div class="field">
+                  <label for="cfgHalfPct">Half Threshold (%)</label>
+                  <input id="cfgHalfPct" type="number" min="1" max="99" oninput="saveDetailConfig()">
+                </div>
+                <div class="field">
+                  <label for="cfgEmptyPct">Empty Threshold (%)</label>
+                  <input id="cfgEmptyPct" type="number" min="0" max="98" oninput="saveDetailConfig()">
+                </div>
+              </div>
+              <div class="demo-row-inline">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="cfgSimulated" onchange="saveDetailConfig()">
+                  <span>Simulate this dispenser (Demo mode)</span>
+                </label>
+                <button class="btn-secondary btn-sm" onclick="simulateDispense(activeDetailId)" id="simUseBtn">Simulate Pump (-15g)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Chart -->
+          <div class="card">
+            <div class="card-title">
+              <span>Live Net Soap Weight History</span>
+              <span id="dNetInfo" class="mono-meta">Wi-Fi: -- · IP: --</span>
+            </div>
+            <div class="chart-wrap">
+              <svg id="dChartSvg" viewBox="0 0 800 160" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="chartAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
+                    <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <polygon id="dChartArea" fill="url(#chartAreaGrad)" points="0,145 800,145"/>
+                <polyline id="dChartLine" fill="none" stroke="#38bdf8" stroke-width="2.5" points="0,145 800,145"/>
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: RESTOCK ALERTS & LOG -->
+        <section id="view-alerts" class="view">
+          <div class="alerts-layout">
+            <div class="card">
+              <div class="card-title">
+                <span>Active Restock Queue</span>
+                <span id="queueCount" class="mono-meta">0 items</span>
+              </div>
+              <div id="restockQueue" class="queue-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>Restock &amp; Alert Event Log</span>
+                <div class="inline-btns">
+                  <button class="btn-secondary btn-sm" onclick="exportLogsCsv()">Export CSV</button>
+                  <button class="btn-secondary btn-sm" onclick="clearLogs()">Clear Log</button>
+                </div>
+              </div>
+              <div id="eventLogList" class="log-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: CALIBRATION & HARDWARE SETUP -->
+        <section id="view-calibrate" class="view">
+          <div class="cal-grid">
+            <div class="card">
+              <div class="card-title">
+                <span>HX711 Load Cell Calibration Wizard</span>
+                <span class="pill">ESP32 API</span>
+              </div>
+              <p class="card-desc">
+                Calibrate a connected RestockSense ESP32 node using its <code>/tare</code> and <code>/calibrate</code> endpoints. Calibration factors are saved permanently in ESP32 NVS flash.
+              </p>
+
+              <div class="field" style="margin-bottom: 14px;">
+                <label for="calSelect">Target Dispenser</label>
+                <select id="calSelect" onchange="updateCalPreview()"></select>
+              </div>
+
+              <div class="cal-steps">
+                <div class="cal-step">
+                  <div class="step-num">1</div>
+                  <div class="step-body">
+                    <h3>Empty the Scale &amp; Tare</h3>
+                    <p>Remove the soap bottle from the load cell platform, then zero the scale.</p>
+                    <button class="btn-warn btn-sm" onclick="runCalTare()">Tare (Zero Scale)</button>
+                  </div>
+                </div>
+
+                <div class="cal-step">
+                  <div class="step-num">2</div>
+                  <div class="step-body">
+                    <h3>Place Known Weight &amp; Calibrate</h3>
+                    <p>Place an object of known mass (e.g., a 500 g calibration weight or full water bottle) on the platform.</p>
+                    <div class="cal-input-row">
+                      <input id="calKnownGrams" type="number" value="500" min="1" step="0.1" placeholder="Known grams">
+                      <button class="btn-primary btn-sm" onclick="runCalibrate()">Calibrate Scale</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="cal-step">
+                  <div class="step-num">3</div>
+                  <div class="step-body">
+                    <h3>Verify Live Reading</h3>
+                    <div class="cal-live-box">
+                      <div>Weight: <strong id="calLiveWeight">-- g</strong></div>
+                      <div>Raw ADC: <strong id="calLiveRaw">--</strong></div>
+                      <div>Factor: <strong id="calLiveFactor">--</strong></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div id="calMsg" class="notice"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>Hardware &amp; Wi-Fi Reference</span>
+              </div>
+              <div class="hw-specs">
+                <div class="spec-row"><span>Microcontroller</span><strong>ESP32 DevKit (38-pin)</strong></div>
+                <div class="spec-row"><span>Load Cell Amp</span><strong>HX711 (DT: GPIO 32, SCK: GPIO 33)</strong></div>
+                <div class="spec-row"><span>Setup Hotspot</span><strong>RestockSense (Pass: seno2026)</strong></div>
+                <div class="spec-row"><span>mDNS Address</span><strong>http://restocksense.local</strong></div>
+                <div class="spec-row"><span>Wi-Fi Reset</span><strong>Hold BOOT (GPIO 0) for 3s</strong></div>
+              </div>
+              <div class="card-title" style="margin-top: 18px;">
+                <span>Firmware Endpoints</span>
+              </div>
+              <div class="endpoint-list">
+                <div><code>GET /data</code> — Live weight, raw ADC, calibration &amp; Wi-Fi status</div>
+                <div><code>POST /tare</code> — Zero scale and persist offset</div>
+                <div><code>POST /calibrate?grams=500</code> — Compute &amp; save calibration factor</div>
+                <div><code>GET /wifi</code> — Captive Wi-Fi configuration portal</div>
+              </div>
+              <div class="actions" style="margin-top: 16px;">
+                <button class="btn-secondary btn-sm" onclick="resetDemoData()">Reset Fleet to Defaults</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add Dispenser Modal -->
+  <div class="modal-backdrop" id="addModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+      <div class="modal-header">
+        <h2 id="addModalTitle">Add Dispenser</h2>
+        <button class="btn-secondary btn-sm" onclick="closeAddModal()">✕</button>
+      </div>
+      <form onsubmit="submitAddDispenser(event)">
+        <div class="form-grid">
+          <div class="field">
+            <label for="newName">Dispenser Name</label>
+            <input id="newName" type="text" required placeholder="e.g. 3F West Restroom">
+          </div>
+          <div class="field">
+            <label for="newLocation">Location</label>
+            <input id="newLocation" type="text" required placeholder="e.g. Building A · Floor 3">
+          </div>
+          <div class="field field-span2">
+            <label for="newUrl">ESP32 URL</label>
+            <input id="newUrl" type="text" value="http://192.168.0.106" placeholder="http://192.168.0.106">
+          </div>
+          <div class="field">
+            <label for="newFull">Full Soap Weight (g)</label>
+            <input id="newFull" type="number" value="500" min="1" required>
+          </div>
+          <div class="field">
+            <label for="newBottle">Empty Bottle Weight (g)</label>
+            <input id="newBottle" type="number" value="0" min="0" required>
+          </div>
+        </div>
+        <label class="checkbox-label" style="margin-top: 12px;">
+          <input type="checkbox" id="newSimulated">
+          <span>Start in Demo Simulation mode (no physical ESP32 required)</span>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" onclick="closeAddModal()">Cancel</button>
+          <button type="submit" class="btn-primary">Add Dispenser</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

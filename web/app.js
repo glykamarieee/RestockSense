@@ -597,12 +597,14 @@ async function tareActiveDispenser() {
   }
 
   try {
-    const base = d.url.trim().replace(/\/+$/, '');
-    const res = await fetch(base + '/tare', { method: 'POST' });
+    const base = (d.url || '').trim().replace(/\/+$/, '');
+    const isCloud = !base || base === window.location.origin || base === 'cloud';
+    const tareUrl = isCloud ? '/api/tare' : (base + '/tare');
+    const res = await fetch(tareUrl, { method: 'POST' });
     const j = await res.json();
     msg.className = j.success ? 'notice ok' : 'notice err';
     msg.textContent = j.message || (j.success ? 'Scale tared.' : 'Tare failed.');
-    if (j.success) addLog('info', d.name, 'Scale tared via ESP32.');
+    if (j.success) addLog('info', d.name, isCloud ? 'Tare command queued via cloud.' : 'Scale tared via ESP32.');
     await pollSingleDispenser(d.id);
   } catch {
     msg.className = 'notice err';
@@ -638,8 +640,10 @@ async function runCalTare() {
   try {
     msg.className = 'notice';
     msg.textContent = 'Taring ESP32 load cell...';
-    const base = d.url.trim().replace(/\/+$/, '');
-    const res = await fetch(base + '/tare', { method: 'POST' });
+    const base = (d.url || '').trim().replace(/\/+$/, '');
+    const isCloud = !base || base === window.location.origin || base === 'cloud';
+    const tareUrl = isCloud ? '/api/tare' : (base + '/tare');
+    const res = await fetch(tareUrl, { method: 'POST' });
     const j = await res.json();
     msg.className = j.success ? 'notice ok' : 'notice err';
     msg.textContent = j.message || 'Done';
@@ -672,12 +676,16 @@ async function runCalibrate() {
   try {
     msg.className = 'notice';
     msg.textContent = `Calibrating to ${grams} g...`;
-    const base = d.url.trim().replace(/\/+$/, '');
-    const res = await fetch(`${base}/calibrate?grams=${encodeURIComponent(grams)}`, { method: 'POST' });
+    const base = (d.url || '').trim().replace(/\/+$/, '');
+    const isCloud = !base || base === window.location.origin || base === 'cloud';
+    const calUrl = isCloud
+      ? `/api/calibrate?grams=${encodeURIComponent(grams)}`
+      : `${base}/calibrate?grams=${encodeURIComponent(grams)}`;
+    const res = await fetch(calUrl, { method: 'POST' });
     const j = await res.json();
     msg.className = j.success ? 'notice ok' : 'notice err';
     msg.textContent = j.message || (j.success ? 'Calibration saved!' : 'Calibration failed.');
-    if (j.success) addLog('info', d.name, `Calibrated HX711 with ${grams} g (factor: ${j.calibrationFactor}).`);
+    if (j.success) addLog('info', d.name, `Calibrated HX711 with ${grams} g.`);
     pollSingleDispenser(id);
   } catch {
     msg.className = 'notice err';

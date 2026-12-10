@@ -21,6 +21,7 @@ let latestTelemetry = {
 };
 
 let lastSupabaseWriteMs = 0;
+let pendingCommand = null;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -133,6 +134,24 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (reqPath === '/api/tare' && req.method === 'POST') {
+    pendingCommand = { type: 'tare', queuedAt: Date.now() };
+    sendJson(res, 200, { success: true, message: 'Tare command queued for ESP32 (applies within ~1s).' });
+    return;
+  }
+
+  if (reqPath === '/api/calibrate' && req.method === 'POST') {
+    const urlObj = new URL(req.url, 'http://localhost');
+    const grams = parseFloat(urlObj.searchParams.get('grams') || '0');
+    if (!(grams > 0)) {
+      sendJson(res, 400, { success: false, message: 'grams must be > 0' });
+      return;
+    }
+    pendingCommand = { type: 'calibrate', grams, queuedAt: Date.now() };
+    sendJson(res, 200, { success: true, message: `Calibration (${grams} g) queued for ESP32 (applies within ~1s).` });
+    return;
+  }
+
   if (reqPath === '/api/telemetry' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => {
@@ -154,7 +173,9 @@ const server = http.createServer((req, res) => {
           receivedAt: Date.now()
         };
         syncToSupabase(latestTelemetry);
-        sendJson(res, 200, { success: true });
+        const cmdToSend = pendingCommand;
+        pendingCommand = null;
+        sendJson(res, 200, { success: true, command: cmdToSend });
       } catch {
         sendJson(res, 400, { success: false, message: 'Invalid JSON payload' });
       }

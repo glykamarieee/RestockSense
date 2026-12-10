@@ -52,7 +52,7 @@ unsigned long lastScaleSuccessMs = 0;
 unsigned long lastCloudPushMs = 0;
 
 bool isHx711Connected() {
-  return (lastScaleSuccessMs > 0 && (millis() - lastScaleSuccessMs < 1500));
+  return (lastScaleSuccessMs > 0 && (millis() - lastScaleSuccessMs < 5000));
 }
 
 // ---------- Helpers ----------
@@ -730,7 +730,33 @@ void loop() {
     if (began) {
       http.addHeader("Content-Type", "application/json");
       int code = http.POST(payload);
-      if (code <= 0 || code >= 400) {
+      if (code == 200) {
+        String resp = http.getString();
+        if (resp.indexOf("\"type\":\"tare\"") >= 0 && scale.wait_ready_timeout(500)) {
+          scale.tare(10);
+          prefs.putLong("tare_offset", scale.get_offset());
+          prefs.putBool("has_tare", true);
+          lastScaleSuccessMs = millis();
+          currentWeightGrams = 0.0f;
+          Serial.println("[Cloud] Executed remote TARE");
+        } else if (resp.indexOf("\"type\":\"calibrate\"") >= 0 && scale.wait_ready_timeout(500)) {
+          int gIdx = resp.indexOf("\"grams\":");
+          if (gIdx >= 0) {
+            float knownGrams = resp.substring(gIdx + 8).toFloat();
+            if (knownGrams > 0.0f) {
+              double netRaw = scale.get_value(10);
+              float newFactor = (float)(netRaw / (double)knownGrams);
+              if (fabs(newFactor) >= 0.01f) {
+                calibrationFactor = newFactor;
+                scale.set_scale(calibrationFactor);
+                prefs.putFloat("cal_factor", calibrationFactor);
+                currentWeightGrams = scale.get_units(5);
+                Serial.printf("[Cloud] Executed remote CALIBRATE (%.1f g -> factor %.2f)\n", knownGrams, calibrationFactor);
+              }
+            }
+          }
+        }
+      } else if (code <= 0 || code >= 400) {
         Serial.printf("[Cloud] POST %s -> %d\n", endpoint.c_str(), code);
       }
       http.end();

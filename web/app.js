@@ -2,7 +2,7 @@ const STORAGE_KEY = 'rs_v3_dispensers';
 const LOGS_KEY = 'rs_v3_logs';
 const DEMO_KEY = 'rs_v3_global_demo';
 const HISTORY_MAX = 50;
-const POLL_MS = 150;
+const POLL_MS = 100;
 
 let dispensers = [];
 let eventLogs = [];

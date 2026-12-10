@@ -6,7 +6,7 @@ const PORT = process.env.PORT || 3000;
 const WEB_DIR = path.join(__dirname, 'web');
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const OFFLINE_TIMEOUT_MS = 10000;
+const OFFLINE_TIMEOUT_MS = 15000;
 
 let latestTelemetry = {
   deviceKey: '',

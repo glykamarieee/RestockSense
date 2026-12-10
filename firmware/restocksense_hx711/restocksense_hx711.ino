@@ -427,8 +427,8 @@ void handleCalibrate() {
   }
   double netRaw = scale.get_value(10);
   float newFactor = (float)(netRaw / (double)knownGrams);
-  if (fabs(newFactor) < 0.01f) {
-    sendJson("{\"success\":false,\"message\":\"Invalid reading (near zero delta)\"}");
+  if (fabs(newFactor) < 5.0f) {
+    sendJson("{\"success\":false,\"message\":\"Invalid reading (place known weight on scale first)\"}");
     return;
   }
   calibrationFactor = newFactor;
@@ -621,7 +621,11 @@ void setup() {
   savedPass = prefs.getString("wifi_pass", "");
   cloudUrl  = prefs.getString("cloud_url", "");
   deviceKey = prefs.getString("cloud_key", "");
-  calibrationFactor = prefs.getFloat("cal_factor", -7050.0f);
+  calibrationFactor = prefs.getFloat("cal_factor", 494.29f);
+  if (fabs(calibrationFactor) < 5.0f) {
+    calibrationFactor = 494.29f;
+    prefs.putFloat("cal_factor", calibrationFactor);
+  }
 
   // Initialize HX711
   scale.begin(LOADCELL_DOUT_PIN, LOADCELL_SCK_PIN);
@@ -746,12 +750,14 @@ void loop() {
             if (knownGrams > 0.0f) {
               double netRaw = scale.get_value(10);
               float newFactor = (float)(netRaw / (double)knownGrams);
-              if (fabs(newFactor) >= 0.01f) {
+              if (fabs(newFactor) >= 5.0f) {
                 calibrationFactor = newFactor;
                 scale.set_scale(calibrationFactor);
                 prefs.putFloat("cal_factor", calibrationFactor);
                 currentWeightGrams = scale.get_units(5);
                 Serial.printf("[Cloud] Executed remote CALIBRATE (%.1f g -> factor %.2f)\n", knownGrams, calibrationFactor);
+              } else {
+                Serial.println("[Cloud] Ignored invalid calibration (factor < 5.0)");
               }
             }
           }

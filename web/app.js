@@ -50,6 +50,7 @@ function makeEmptyTelemetry() {
     ip: '--',
     lastUpdated: null,
     lastStatus: null,
+    failCount: 0,
     history: []
   };
 }
@@ -177,13 +178,14 @@ async function pollSingleDispenser(id, skipRender = false) {
     const dataUrl = isCloud ? '/api/data' : (base + '/data');
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1500);
+      const timer = setTimeout(() => ctrl.abort(), isCloud ? 5000 : 1500);
       const res = await fetch(dataUrl, { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
 
       const isOnline = isCloud ? Boolean(data.online) : true;
+      d.telemetry.failCount = isOnline ? 0 : (d.telemetry.failCount + 1);
       d.telemetry.online = isOnline;
       d.telemetry.hx711Ready = isOnline ? Boolean(data.hx711Ready) : false;
       d.telemetry.weightGrams = Number(data.weightGrams || 0);
@@ -193,8 +195,11 @@ async function pollSingleDispenser(id, skipRender = false) {
       d.telemetry.ip = data.ip || base || '--';
       d.telemetry.lastUpdated = Date.now();
     } catch {
-      d.telemetry.online = false;
-      d.telemetry.hx711Ready = false;
+      d.telemetry.failCount = (d.telemetry.failCount || 0) + 1;
+      if (d.telemetry.failCount >= 3) {
+        d.telemetry.online = false;
+        d.telemetry.hx711Ready = false;
+      }
     }
   }
 
@@ -774,4 +779,6 @@ function escapeHtml(str) {
 loadState();
 renderAll();
 pollAllDispensers();
-setInterval(pollAllDispensers, POLL_MS);
+const effectivePollMs = window.location.protocol === 'https:' ? 1000 : POLL_MS;
+document.getElementById('pollingText').textContent = `Polling ${effectivePollMs}ms`;
+setInterval(pollAllDispensers, effectivePollMs);

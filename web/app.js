@@ -106,6 +106,24 @@ function addLog(type, dispenserName, message) {
   renderAlertsView();
 }
 
+const LEVEL_TIERS = [
+  { min: 95, label: 'FULL', desc: '100% — Full' },
+  { min: 85, label: 'ALMOST FULL', desc: '~90% — Almost full' },
+  { min: 75, label: 'MOSTLY FULL', desc: '~80% — Mostly full' },
+  { min: 65, label: 'WELL STOCKED', desc: '~70% — Well stocked' },
+  { min: 55, label: 'ABOVE HALF', desc: '~60% — Above half' },
+  { min: 45, label: 'HALF FULL', desc: '~50% — Half full' },
+  { min: 35, label: 'BELOW HALF', desc: '~40% — Below half' },
+  { min: 25, label: 'GETTING LOW', desc: '~30% — Getting low' },
+  { min: 15, label: 'LOW', desc: '~20% — Low, plan refill' },
+  { min: 5, label: 'ALMOST EMPTY', desc: '~10% — Almost empty' },
+  { min: 0, label: 'EMPTY', desc: '0% — Empty, refill now' }
+];
+
+function getGranularTier(pct) {
+  return LEVEL_TIERS.find(tier => pct >= tier.min) || LEVEL_TIERS[LEVEL_TIERS.length - 1];
+}
+
 // ---------- Computed Metrics ----------
 function getDispenserMetrics(d) {
   const t = d.telemetry;
@@ -123,21 +141,19 @@ function getDispenserMetrics(d) {
   let desc = 'Device unreachable';
 
   if (t.online) {
+    const tier = getGranularTier(pct);
+    label = tier.label;
+    desc = tier.desc;
+
     if (pct <= emptyThreshold) {
       status = 'empty';
-      label = 'EMPTY';
       color = '#ef4444';
-      desc = 'Refill handsoap now';
     } else if (pct <= halfThreshold) {
       status = 'half';
-      label = 'HALF';
       color = '#f59e0b';
-      desc = 'Soap getting low — plan refill';
     } else {
       status = 'full';
-      label = 'FULL';
       color = '#22c55e';
-      desc = 'Soap level is good';
     }
   }
 

@@ -115,9 +115,9 @@ const LEVEL_TIERS = [
   { min: 45, label: 'HALF FULL', desc: '~50% — Half full' },
   { min: 35, label: 'BELOW HALF', desc: '~40% — Below half' },
   { min: 25, label: 'GETTING LOW', desc: '~30% — Getting low' },
-  { min: 15, label: 'LOW', desc: '~20% — Low, plan refill' },
-  { min: 5, label: 'ALMOST EMPTY', desc: '~10% — Almost empty' },
-  { min: 0, label: 'EMPTY', desc: '0% — Empty, refill now' }
+  { min: 15, label: 'NEED REFILL', desc: '~20% — Need refill' },
+  { min: 5, label: 'REALLY NEEDS A REFILL', desc: '~10% — Really needs a refill' },
+  { min: 0, label: 'REFILL NOW', desc: '0% — Refill now' }
 ];
 
 function getGranularTier(pct) {

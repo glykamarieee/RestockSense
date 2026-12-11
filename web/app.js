@@ -1137,6 +1137,13 @@ function escapeHtml(str) {
 }
 
 // ---------- Intro ----------
+// The dispenser the intro bottle stands in for: the first card in the lineup (the one it glides into).
+function introDispenser() {
+  const first = document.querySelector('#fleetGrid .dispenser-card');
+  if (first) for (const [id, el] of cardEls) if (el === first) return dispensers.find(d => d.id === id);
+  return dispensers[0] || null;
+}
+
 // Plays on every load: contour lines draw in, the dispenser drops onto the scale, soap fills while
 // a live-looking readout counts up, the brand reveals, then everything hands off to the dashboard.
 // The dashboard boots and polls underneath, so live data is ready the moment the intro ends.
@@ -1216,25 +1223,42 @@ function runIntro() {
     return;
   }
 
-  // Soap fills once the bottle lands, with a counter that "weighs" it.
-  const FILL_PCT = 80, FILL_G = 420, FILL_MS = 1250;
+  // Soap fills once the bottle lands, to the real level of the dispenser it will glide into.
+  // By now the first reading is in, so the count-up and colour match that dispenser.
+  const FILL_MS = 1250;
   later(() => {
+    const d = introDispenser();
+    const t = d && d.telemetry;
+    const valid = !!(t && t.online && t.hx711Ready);
+    const m = d ? getDispenserMetrics(d) : null;
+    const pct = valid ? m.pct : 0;
+    const grams = valid ? m.netSoap : 0;
+
+    intro.style.setProperty('--lvl', m ? m.color : 'var(--offline)');
     svg.querySelector('.intro-ping').classList.add('go');
-    level.style.transform = `translateY(${(308 - FILL_PCT / 100 * 204).toFixed(1)}px)`;
+    level.style.transform = `translateY(${(valid ? levelY(m, true) : 318).toFixed(1)}px)`;
+    if (!valid || pct === 0) svg.classList.add('is-dry');
+
     const gEl = document.getElementById('introGrams');
     const pEl = document.getElementById('introPct');
+    const readout = document.querySelector('.intro-readout');
+    readout.querySelector('em').textContent = d ? d.name : 'No dispenser';
+    if (!valid) {
+      readout.querySelector('.intro-num').textContent = !d ? 'Not set up' : (t.online ? 'Sensor error' : 'No signal');
+      return;
+    }
     const start = performance.now();
     const tick = now => {
       if (done) return;
-      const t = Math.min(1, (now - start) / FILL_MS);
-      const e = 1 - Math.pow(1 - t, 3);
-      gEl.textContent = Math.round(FILL_G * e);
-      pEl.textContent = Math.round(FILL_PCT * e);
-      if (t < 1) requestAnimationFrame(tick);
+      const k = Math.min(1, (now - start) / FILL_MS);
+      const e = 1 - Math.pow(1 - k, 3);
+      gEl.textContent = Math.round(grams * e);
+      pEl.textContent = Math.round(pct * e);
+      if (k < 1) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }, 1000);
-  later(() => replay(slosh, 'go'), 2050);
+  later(() => { if (!svg.classList.contains('is-dry')) replay(slosh, 'go'); }, 2050);
   later(() => svg.querySelector('.intro-sweep').classList.add('go'), 1700);
   later(() => finish(false), INTRO_HOLD_MS + 600);
 }

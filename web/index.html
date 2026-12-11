@@ -10,8 +10,39 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // Intro: hide the dashboard until the intro hands off. Fail-safe in case app.js never runs.
+    document.documentElement.classList.add('intro-play');
+    setTimeout(function () {
+      document.documentElement.classList.remove('intro-play');
+      var i = document.getElementById('intro'); if (i) i.remove();
+    }, 7000);
+  </script>
 </head>
 <body>
+  <!-- Intro: plays on every load, then hands off to the dashboard. Click or press any key to skip. -->
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="intro-bg"><svg class="intro-contours" id="introContours" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice"></svg></div>
+    <div class="intro-stage">
+      <div class="intro-figure" id="introFigure"><div class="intro-glow"></div></div>
+      <div class="intro-copy">
+        <div class="intro-brand">
+          <svg class="intro-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M11 4h9v4h-9z" fill="#111312"/>
+            <path d="M20 5h6.5a1 1 0 0 1 1 1v1.5h-7.5z" fill="#111312"/>
+            <path d="M10 10.5h11.5l3.5 4.5v12.5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V15z" fill="#111312"/>
+            <path d="M10 10.5l-3 4.5h18l-3.5-4.5z" fill="#3A3E3C"/>
+            <circle cx="16" cy="22" r="2.6" fill="#1FD65F"/>
+          </svg>
+          <span class="intro-word" id="introWord">RestockSense</span>
+        </div>
+        <div class="intro-tag">Soap, sensed.</div>
+        <div class="intro-readout"><i></i><span id="introGrams">0</span> g<b>&middot;</b><span id="introPct">0</span>%<em>HX711 live</em></div>
+      </div>
+    </div>
+    <div class="intro-skip">Click or press any key to skip</div>
+  </div>
+
   <!-- Shared SVG library: line icons + the dispenser's materials -->
   <svg class="svg-lib" width="0" height="0" aria-hidden="true">
     <defs>

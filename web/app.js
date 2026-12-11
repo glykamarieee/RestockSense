@@ -1136,6 +1136,109 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// ---------- Intro ----------
+// Plays on every load: contour lines draw in, the dispenser drops onto the scale, soap fills while
+// a live-looking readout counts up, the brand reveals, then everything hands off to the dashboard.
+// The dashboard boots and polls underneath, so live data is ready the moment the intro ends.
+const INTRO_HOLD_MS = 2350;
+
+function runIntro() {
+  const intro = document.getElementById('intro');
+  const root = document.documentElement;
+  if (!intro) { root.classList.remove('intro-play'); return; }
+
+  let done = false;
+  const timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+
+  // Letters for the mask-wipe reveal ("Sense" in the softer tone, as in the logo).
+  const word = document.getElementById('introWord');
+  word.innerHTML = [...'RestockSense'].map((ch, i) =>
+    `<span style="--i:${i}"${i >= 7 ? ' class="soft"' : ''}>${ch}</span>`).join('');
+
+  // Contours: reuse the background's rings and draw them in.
+  const bg = document.getElementById('contourSvg');
+  const lines = document.getElementById('introContours');
+  if (bg && lines) {
+    lines.innerHTML = bg.innerHTML.replace(/<path /g, '<path pathLength="1" ');
+    [...lines.children].forEach((path, i) => { path.style.animationDelay = `${(i % 11) * 45}ms`; });
+  }
+
+  // The dispenser, plus a ping ring on the scale LED and a light sweep across the glass.
+  const fig = document.getElementById('introFigure');
+  fig.insertAdjacentHTML('beforeend', dispenserSvg('intro-bottle'));
+  const svg = fig.querySelector('svg');
+  svg.insertAdjacentHTML('beforeend',
+    '<circle class="intro-ping" cx="157" cy="320" r="2.6"/>' +
+    '<g clip-path="url(#c-bottle)"><rect class="intro-sweep" x="-10" y="90" width="26" height="240" fill="#fff"/></g>');
+  const level = svg.querySelector('.b-level');
+  const slosh = svg.querySelector('.b-slosh');
+
+  const finish = skipped => {
+    if (done) return;
+    done = true;
+    timers.forEach(clearTimeout);
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(t => window.removeEventListener(t, onSkip, true));
+
+    // Glide the intro bottle into the first dispenser of the lineup, if it is on screen.
+    const target = !skipped && !REDUCED_MOTION && document.querySelector('#view-fleet.active #fleetGrid .lu-figure');
+    if (target) {
+      const from = fig.getBoundingClientRect();
+      const to = target.getBoundingClientRect();
+      if (to.width > 0 && to.top < window.innerHeight && to.bottom > 0) {
+        const scale = to.height / from.height;
+        const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
+        const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+        fig.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+      }
+    }
+
+    intro.classList.add('out');
+    if (skipped || REDUCED_MOTION) intro.classList.add('skip');
+    root.classList.remove('intro-play');
+    root.classList.add('intro-reveal');
+    document.querySelectorAll('#fleetGrid .dispenser-card').forEach((card, i) => {
+      card.style.animationDelay = `${450 + i * 80}ms`;
+    });
+    positionTabInk();
+    setTimeout(() => intro.remove(), skipped ? 400 : 1000);
+    setTimeout(() => root.classList.remove('intro-reveal'), 2200);
+  };
+
+  function onSkip(e) {
+    if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    finish(true);
+  }
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(t => window.addEventListener(t, onSkip, { capture: true, passive: true }));
+
+  if (REDUCED_MOTION) {
+    later(() => finish(false), 700);
+    return;
+  }
+
+  // Soap fills once the bottle lands, with a counter that "weighs" it.
+  const FILL_PCT = 80, FILL_G = 420, FILL_MS = 1250;
+  later(() => {
+    svg.querySelector('.intro-ping').classList.add('go');
+    level.style.transform = `translateY(${(308 - FILL_PCT / 100 * 204).toFixed(1)}px)`;
+    const gEl = document.getElementById('introGrams');
+    const pEl = document.getElementById('introPct');
+    const start = performance.now();
+    const tick = now => {
+      if (done) return;
+      const t = Math.min(1, (now - start) / FILL_MS);
+      const e = 1 - Math.pow(1 - t, 3);
+      gEl.textContent = Math.round(FILL_G * e);
+      pEl.textContent = Math.round(FILL_PCT * e);
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, 1000);
+  later(() => replay(slosh, 'go'), 2050);
+  later(() => svg.querySelector('.intro-sweep').classList.add('go'), 1700);
+  later(() => finish(false), INTRO_HOLD_MS + 600);
+}
+
 // ---------- Boot ----------
 loadState();
 drawContours();
@@ -1160,3 +1263,4 @@ pollAllDispensers();
 const effectivePollMs = POLL_MS;
 document.getElementById('pollingText').textContent = `Polling ${effectivePollMs}ms`;
 setInterval(pollAllDispensers, effectivePollMs);
+runIntro();

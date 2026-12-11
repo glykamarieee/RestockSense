@@ -133,7 +133,10 @@ function getDispenserMetrics(d) {
   const halfThreshold = Number(d.halfPct) || 50;
   const emptyThreshold = Number(d.emptyPct) || 20;
 
-  const netSoap = Math.max(0, t.weightGrams - bottle);
+  // Load cells drift a gram or two around zero; treat tiny readings as empty.
+  const DRIFT_GRAMS = 3;
+  const rawNet = t.weightGrams - bottle;
+  const netSoap = rawNet < DRIFT_GRAMS ? 0 : rawNet;
   const pct = Math.min(100, Math.max(0, Math.round((netSoap / capacity) * 100)));
 
   let status = 'offline';

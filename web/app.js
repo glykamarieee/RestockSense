@@ -138,13 +138,13 @@ function getDispenserMetrics(d) {
 
   let status = 'offline';
   let label = 'OFFLINE';
-  let color = '#9AA3A0';
+  let color = '#B4B8B6';
   let desc = 'Device unreachable';
 
   if (t.online && !t.hx711Ready) {
     status = 'error';
     label = 'SENSOR ERROR';
-    color = '#E5654B';
+    color = '#EE5A3C';
     desc = 'HX711 not detected — check wiring';
   } else if (t.online) {
     const tier = getGranularTier(pct);
@@ -153,13 +153,13 @@ function getDispenserMetrics(d) {
 
     if (pct <= emptyThreshold) {
       status = 'empty';
-      color = '#E5654B';
+      color = '#EE5A3C';
     } else if (pct <= halfThreshold) {
       status = 'half';
-      color = '#E8A33D';
+      color = '#F0A43A';
     } else {
       status = 'full';
-      color = '#3BAA6E';
+      color = '#1FD65F';
     }
   }
 
@@ -256,10 +256,10 @@ async function pollSingleDispenser(id, skipRender = false) {
 
 // ---------- Navigation ----------
 const VIEW_META = {
-  fleet: ['Fleet Overview', 'Real-time handsoap levels across all monitored dispensers'],
-  detail: ['Live Dispenser', 'High-frequency telemetry, thresholds, and bottle configuration'],
-  alerts: ['Restock Alerts', 'Actionable refill queue and facility restock history'],
-  calibrate: ['Calibration & Setup', 'HX711 load cell calibration wizard and ESP32 reference']
+  fleet: ['Every dispenser, at a glance.', 'Live soap levels from every monitored dispenser. The ones that need you come first.'],
+  detail: ['Soap, sensed.', 'One dispenser up close: live weight, thresholds and the hardware behind it.'],
+  alerts: ['What needs a refill.', 'The refill queue, and everything that happened along the way.'],
+  calibrate: ['Set it up once.', 'Calibrate the load cell and keep the hardware notes close.']
 };
 
 function switchView(view) {
@@ -363,16 +363,8 @@ function toast(message, kind = 'ok') {
   }, 2600);
 }
 
-const STATUS_ICONS = {
-  full: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-  half: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15" /><path d="M12 12h7.5"/></svg>',
-  empty: '<svg viewBox="0 0 24 24"><path d="M12 4.5L21 19.5H3z"/><path d="M12 10.5v4M12 17.2v.1"/></svg>',
-  error: '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M10 10l4 4M14 10l-4 4"/></svg>',
-  offline: '<svg viewBox="0 0 24 24"><path d="M3.5 9.5a12 12 0 0 1 17 0M9.5 16a3.4 3.4 0 0 1 5 0M4 4l16 16"/></svg>'
-};
-
 function badgeHtml(m) {
-  return `${STATUS_ICONS[m.status] || ''}<span>${escapeHtml(m.label)}</span>`;
+  return `<span>${escapeHtml(m.label)}</span>`;
 }
 
 function setBadge(el, m) {
@@ -383,49 +375,67 @@ function setBadge(el, m) {
   el.innerHTML = badgeHtml(m);
 }
 
-// Bottle body spans y=38..148 (110 units). The level group's origin sits on the soap surface.
+// Soap chamber spans y=104..308 (204 units). The level group's origin sits on the soap surface.
 function levelY(m, valid) {
-  if (!valid) return 156;
-  return 148 - (m.pct / 100) * 110;
+  if (!valid) return 318;
+  return 308 - (m.pct / 100) * 204;
 }
 
-const WAVE_D = 'M-14 0q8-3.5 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0V130H-14z';
+const WAVE_D = 'M-20 0q10-4 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0V240H-20z';
 
-function bottleSvg(clipId) {
+// Studio-style front view of the dispenser. Materials and clip live in the shared <defs>.
+function dispenserSvg(extraClass = '') {
   return `
-    <svg class="bottle dc-bottle" viewBox="0 0 100 160" aria-hidden="true">
-      <defs><clipPath id="${clipId}"><rect x="18" y="38" width="64" height="110" rx="16"/></clipPath></defs>
-      <path class="b-pump" d="M50 24V12h24a3 3 0 0 1 3 3v3M42 12h8"/>
-      <rect class="b-neck" x="40" y="24" width="20" height="14" rx="3"/>
-      <rect class="b-glass" x="18" y="38" width="64" height="110" rx="16"/>
-      <g clip-path="url(#${clipId})">
-        <g class="b-level" style="transform: translateY(156px)">
+    <svg class="dispenser ${extraClass}" viewBox="0 0 200 340" aria-hidden="true">
+      <ellipse class="d-shadow" cx="100" cy="331" rx="84" ry="6"/>
+      <rect class="d-base" x="30" y="312" width="140" height="16" rx="5"/>
+      <rect x="34" y="313" width="132" height="2" rx="1" fill="#fff" opacity=".12"/>
+      <circle class="d-led" cx="157" cy="320" r="2.6"/>
+      <rect class="d-body" x="44" y="100" width="112" height="212" rx="28"/>
+      <g clip-path="url(#c-bottle)">
+        <g class="b-level" style="transform: translateY(318px)">
           <g class="b-slosh">
             <path class="wave wave-back" d="${WAVE_D}"/>
             <path class="wave wave-front" d="${WAVE_D}"/>
-            <circle class="bubble" cx="34" cy="70" r="2.4"/>
-            <circle class="bubble" cx="52" cy="80" r="1.7"/>
-            <circle class="bubble" cx="64" cy="66" r="2.8"/>
-            <circle class="bubble" cx="43" cy="90" r="1.5"/>
-            <circle class="bubble" cx="58" cy="96" r="2"/>
+            <circle class="bubble" cx="72" cy="80" r="2.6"/>
+            <circle class="bubble" cx="96" cy="96" r="1.8"/>
+            <circle class="bubble" cx="122" cy="74" r="3"/>
+            <circle class="bubble" cx="84" cy="110" r="1.5"/>
+            <circle class="bubble" cx="112" cy="118" r="2.1"/>
           </g>
         </g>
+        <rect x="44" y="100" width="112" height="212" fill="url(#g-soap-shade)"/>
       </g>
-      <path class="b-shine" d="M28 54v58"/>
-      <path class="b-ticks" d="M74 120.5h6M74 93h6M74 65.5h6"/>
-      <rect class="b-outline" x="18" y="38" width="64" height="110" rx="16"/>
+      <rect class="d-glass" x="44" y="100" width="112" height="212" rx="28"/>
+      <path class="d-shine" d="M60 128v150"/>
+      <path class="d-shine thin" d="M141 136v90"/>
+      <text class="d-print" x="100" y="292" text-anchor="middle">RESTOCKSENSE</text>
+      <path class="d-ticks" d="M146 256h6M146 204h6M146 152h6"/>
+      <rect x="70" y="80" width="60" height="24" rx="6" fill="url(#g-collar)"/>
+      <rect x="73" y="82" width="54" height="2" rx="1" fill="#fff" opacity=".18"/>
+      <rect x="93" y="44" width="14" height="38" rx="3" fill="url(#g-metal)"/>
+      <rect x="74" y="24" width="52" height="22" rx="6" fill="url(#g-metal)"/>
+      <rect x="74" y="24" width="52" height="6" rx="3" fill="url(#g-metal-top)" opacity=".8"/>
+      <path d="M120 30h44a6 6 0 0 1 6 6v0a5 5 0 0 1-5 5h-45z" fill="url(#g-metal)"/>
+      <rect x="160" y="36" width="10" height="16" rx="3" fill="url(#g-metal)"/>
     </svg>`;
 }
 
-// Shared visual update for any bottle + its card wrapper.
+// Shared visual update for any dispenser render + its wrapper.
 function updateBottle(wrap, levelEl, sloshEl, d, m, valid) {
   wrap.style.setProperty('--lvl', m.color);
   wrap.classList.toggle('is-offline', !d.telemetry.online);
   ['full', 'half', 'empty', 'error', 'offline'].forEach(s => wrap.classList.toggle('st-' + s, m.status === s));
-  levelEl.style.transform = `translateY(${levelY(m, valid).toFixed(1)}px)`;
 
   const prevPct = wrap._pct;
   const pct = valid ? m.pct : null;
+  // A big jump up (a refill) gets the slower "glug" fill.
+  if (prevPct != null && pct != null && pct - prevPct >= 20 && !REDUCED_MOTION) {
+    levelEl.classList.add('glug');
+    clearTimeout(levelEl._glugT);
+    levelEl._glugT = setTimeout(() => levelEl.classList.remove('glug'), 2000);
+  }
+  levelEl.style.transform = `translateY(${levelY(m, valid).toFixed(1)}px)`;
   if (prevPct != null && pct != null && Math.abs(pct - prevPct) >= 2) replay(sloshEl, 'go');
   wrap._pct = pct;
 
@@ -434,14 +444,8 @@ function updateBottle(wrap, levelEl, sloshEl, d, m, valid) {
   wrap._status = m.status;
 }
 
-const EMPTY_ART = {
-  search: `<svg viewBox="0 0 64 64"><circle cx="28" cy="28" r="14"/><path d="M38.5 38.5L50 50"/><path class="accent" d="M21 29c2.4-2 4.6-2 7 0s4.6 2 7 0"/></svg>`,
-  happy: `<svg viewBox="0 0 64 64"><path d="M26 14V8h12M22 8h4"/><path d="M24 18v-4h12v4M22 18h20a5 5 0 0 1 5 5v26a7 7 0 0 1-7 7H24a7 7 0 0 1-7-7V23a5 5 0 0 1 5-5z"/><path class="accent" d="M17 30c4-3 8-3 12 0s8 3 12 0s5-2 6-1"/><path class="accent" d="M27 42c2.5 2.5 7.5 2.5 10 0"/></svg>`,
-  quiet: `<svg viewBox="0 0 64 64"><path d="M14 46V22a4 4 0 0 1 4-4h28a4 4 0 0 1 4 4v24"/><path d="M10 46h44"/><path class="accent" d="M22 30h20M22 37h12"/></svg>`
-};
-
-function emptyState(art, title, text) {
-  return `<div class="empty-state">${EMPTY_ART[art]}<div><strong>${title}</strong>${text}</div></div>`;
+function emptyState(_art, title, text) {
+  return `<div class="empty-state"><strong>${title}</strong><span>${text}</span></div>`;
 }
 
 function setHtmlIfChanged(el, html) {
@@ -450,8 +454,51 @@ function setHtmlIfChanged(el, html) {
   el.innerHTML = html;
 }
 
+// ---------- Mode switch, clock, background ----------
+function setDemoMode(demo) {
+  const box = document.getElementById('demoModeToggle');
+  if (box.checked === demo) return;
+  box.checked = demo;
+  toggleGlobalDemo(demo);
+  renderModeSwitches();
+  toast(demo ? 'Demo mode on' : 'Live mode on');
+}
+
+function renderModeSwitches() {
+  document.querySelectorAll('.mode-switch button').forEach(b => {
+    b.classList.toggle('on', (b.dataset.mode === 'demo') === globalDemo);
+  });
+}
+
+function tickClock() {
+  const el = document.getElementById('clock');
+  if (el) el.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// Faint topographic contour lines: nested wobbly rings around a few peaks.
+function drawContours() {
+  const svg = document.getElementById('contourSvg');
+  if (!svg) return;
+  const peaks = [[1250, 180, 1.1], [260, 820, .9], [820, 560, .6]];
+  let paths = '';
+  peaks.forEach(([cx, cy, scale], p) => {
+    for (let ring = 1; ring <= 11; ring++) {
+      const r = ring * 46 * scale;
+      const pts = [];
+      for (let i = 0; i <= 72; i++) {
+        const a = (i / 72) * Math.PI * 2;
+        const wob = 1 + 0.09 * Math.sin(a * 3 + p + ring * 0.35) + 0.05 * Math.sin(a * 5 - ring * 0.5 + p * 2);
+        pts.push(`${(cx + Math.cos(a) * r * wob * 1.25).toFixed(1)},${(cy + Math.sin(a) * r * wob).toFixed(1)}`);
+      }
+      paths += `<path d="M${pts.join('L')}Z"/>`;
+    }
+  });
+  svg.innerHTML = paths;
+}
+
 // ---------- Renderers ----------
 function renderAll() {
+  renderModeSwitches();
   renderKpis();
   renderFleet();
   renderDetailSelectors();
@@ -471,7 +518,7 @@ function renderKpis() {
   });
 
   setNum(document.getElementById('kpiTotal'), dispensers.length);
-  document.getElementById('kpiOnlineMeta').textContent = `${online} online`;
+  document.getElementById('kpiOnlineMeta').textContent = `${online} online right now.`;
   const emptyEl = document.getElementById('kpiEmpty');
   setNum(emptyEl, empty);
   emptyEl.classList.toggle('has', empty > 0);
@@ -489,50 +536,39 @@ function setFleetFilter(filter) {
   document.querySelectorAll('.filter-tab').forEach(b => {
     b.classList.toggle('active', b.dataset.filter === filter);
   });
-  positionTabInk();
   renderFleet();
 }
 
-function positionTabInk() {
-  const active = document.querySelector('.filter-tab.active');
-  const ink = document.getElementById('tabInk');
-  if (!active || !ink || !active.offsetWidth) return;
-  ink.style.width = active.offsetWidth - 16 + 'px';
-  ink.style.transform = `translateX(${active.offsetLeft + 8}px)`;
-}
+function positionTabInk() {}
 
-// Restock-worthy dispensers float to the top.
+// Restock-worthy dispensers come first in the lineup.
 const STATUS_ORDER = { empty: 0, error: 1, half: 2, offline: 3, full: 4 };
 const cardEls = new Map();
 
 function buildCard(d, index) {
   const el = document.createElement('article');
   el.className = 'dispenser-card enter';
-  el.style.animationDelay = `${index * 40}ms`;
+  el.style.animationDelay = `${index * 60}ms`;
   el.addEventListener('animationend', e => {
     if (e.target !== el) return;
     el.classList.remove('enter', 'nudge');
     el.style.animationDelay = '';
   });
   el.innerHTML = `
-    <div class="dc-top">
-      <div>
-        <div class="dc-name"></div>
-        <div class="dc-loc"></div>
-      </div>
-      <span class="level-badge"></span>
+    <div class="lu-figure">
+      <span class="lu-glow"></span>
+      ${dispenserSvg()}
+      <div class="lu-callout"><i></i><span class="lu-call-text">--</span></div>
     </div>
-    <div class="dc-body">
-      ${bottleSvg('clip-' + d.id)}
-      <div class="dc-metrics">
-        <div class="dc-pct"><span class="pct-num">--</span><small>%</small></div>
-        <div class="dc-grams"><b class="g-num">--</b> <span>g left</span></div>
-        <div class="dc-sub"><span class="dot"></span><span class="conn"></span><span class="url"></span></div>
-      </div>
-    </div>
+    <span class="level-badge dc-badge"></span>
+    <div class="dc-name"></div>
+    <div class="dc-loc"></div>
+    <div class="dc-pct"><span class="pct-num">--</span><small>%</small></div>
+    <div class="dc-grams"><span class="g-num">--</span> g left</div>
+    <div class="dc-sub"><span class="dot"></span><span class="conn"></span><span class="url"></span></div>
     <div class="dc-actions">
-      <button class="btn-ghost btn-sm" data-act="inspect">Inspect<svg class="ic"><use href="#i-arrow"/></svg></button>
-      <button class="btn-primary btn-sm" data-act="restock"><svg class="ic"><use href="#i-check"/></svg>Restocked</button>
+      <button class="btn-line btn-sm" data-act="inspect">Inspect</button>
+      <button class="btn-ink btn-sm" data-act="restock"><svg class="ic"><use href="#i-check"/></svg>Restocked</button>
     </div>`;
   el.querySelector('[data-act="inspect"]').addEventListener('click', () => inspectDispenser(el._id));
   el.querySelector('[data-act="restock"]').addEventListener('click', () => markRestocked(el._id));
@@ -540,9 +576,10 @@ function buildCard(d, index) {
   el._refs = {
     name: el.querySelector('.dc-name'),
     loc: el.querySelector('.dc-loc'),
-    badge: el.querySelector('.level-badge'),
+    badge: el.querySelector('.dc-badge'),
     level: el.querySelector('.b-level'),
     slosh: el.querySelector('.b-slosh'),
+    call: el.querySelector('.lu-call-text'),
     pct: el.querySelector('.pct-num'),
     grams: el.querySelector('.g-num'),
     dot: el.querySelector('.dc-sub .dot'),
@@ -566,6 +603,8 @@ function updateCard(el, d, m) {
 
   setNum(r.pct, valid ? m.pct : null, 0);
   setNum(r.grams, valid ? m.netSoap : null, 1);
+  const call = valid ? `${m.netSoap.toFixed(0)} g · ${m.pct}%` : (t.online ? 'Sensor error' : 'No signal');
+  if (r.call.textContent !== call) r.call.textContent = call;
 
   const dotCls = !t.online ? 'dot err' : (isSim ? 'dot demo' : 'dot ok');
   if (r.dot.className !== dotCls) r.dot.className = dotCls;
@@ -594,10 +633,10 @@ function renderFleet() {
   if (rows.length === 0) {
     cardEls.clear();
     const html = query
-      ? emptyState('search', 'Nothing by that name', 'Try a different word, or clear the search.')
+      ? emptyState('search', 'Nothing by that name.', 'Try a different word, or clear the search.')
       : fleetFilter === 'all'
-        ? emptyState('quiet', 'No dispensers yet', 'Add one to start watching its soap level.')
-        : emptyState('happy', 'Nothing here', `No dispensers are ${fleetFilter} right now.`);
+        ? emptyState('quiet', 'No dispensers yet.', 'Add one to start watching its soap level.')
+        : emptyState('happy', 'All clear.', `No dispensers are ${fleetFilter} right now.`);
     setHtmlIfChanged(grid, html);
     return;
   }
@@ -702,6 +741,21 @@ function setText(id, value) {
   if (el.textContent !== v) el.textContent = v;
 }
 
+function setSlider(id, labelId, value) {
+  const input = document.getElementById(id);
+  const pct = ((value - input.min) / (input.max - input.min)) * 100;
+  input.style.setProperty('--fill', pct.toFixed(1) + '%');
+  setText(labelId, `${value}%`);
+}
+
+function detailHeadline(d, m, valid) {
+  if (!d.telemetry.online) return "Can't reach it.";
+  if (!valid) return 'Check the sensor.';
+  if (m.status === 'empty') return `${m.pct}% left. Refill now.`;
+  if (m.status === 'half') return `${m.pct}% and dropping.`;
+  return `${m.pct}% and steady.`;
+}
+
 function renderDetailView() {
   const d = dispensers.find(item => item.id === activeDetailId);
   if (!d) return;
@@ -715,9 +769,12 @@ function renderDetailView() {
   const t = d.telemetry;
   const isSim = globalDemo || d.simulated;
   const base = (d.url || '').trim().replace(/\/+$/, '');
+  const validReading = t.online && t.hx711Ready;
+
+  if (currentView === 'detail') setText('pageTitle', detailHeadline(d, m, validReading));
 
   setText('dName', d.name);
-  setText('dLocation', d.location ? `· ${d.location}` : '');
+  setText('dLocation', d.location || '');
   setText('dModeTag', isSim ? 'Demo' : 'Live ESP32');
   document.getElementById('simUseBtn').disabled = !isSim;
 
@@ -736,12 +793,12 @@ function renderDetailView() {
   document.getElementById('dHxDot').className = t.hx711Ready ? 'dot ok' : 'dot warn';
   setText('dHxText', t.hx711Ready ? 'HX711 ready' : 'HX711 not ready');
 
-  const validReading = t.online && t.hx711Ready;
   setNum(document.getElementById('dNetGrams'), validReading ? m.netSoap : null, 1);
   setNum(document.getElementById('dTotalGrams'), validReading ? t.weightGrams : null, 1, ' g');
   setText('dRawVal', validReading ? t.raw : '--');
   setText('dCalFactor', t.online ? t.calibrationFactor : '--');
   setNum(document.getElementById('dBottlePct'), validReading ? m.pct : null, 0, '%');
+  setText('dCalloutLevel', validReading ? `${m.pct}% · ${m.netSoap.toFixed(0)} g` : '--');
 
   updateBottle(
     document.getElementById('detailHero'),
@@ -756,6 +813,8 @@ function renderDetailView() {
 
   setBadge(document.getElementById('dLevelBadge'), m);
 
+  setSlider('cfgEmptyPct', 'vEmpty', d.emptyPct);
+  setSlider('cfgHalfPct', 'vHalf', d.halfPct);
   setText('dLblEmpty', d.emptyPct);
   setText('dLblHalfLow', d.emptyPct);
   setText('dLblHalfHigh', d.halfPct);
@@ -768,7 +827,7 @@ function renderDetailView() {
 function renderDetailChart(history, strokeColor) {
   const line = document.getElementById('dChartLine');
   const area = document.getElementById('dChartArea');
-  document.querySelector('.chart-wrap').style.color = strokeColor || '#14B8A6';
+  document.querySelector('.chart-wrap').style.color = strokeColor || '#1FD65F';
   if (!history || history.length < 2) {
     line.setAttribute('points', '0,145 800,145');
     area.setAttribute('points', '0,145 800,145');
@@ -783,7 +842,7 @@ function renderDetailChart(history, strokeColor) {
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
   const lastX = (((history.length - 1) / (HISTORY_MAX - 1)) * 800).toFixed(1);
-  line.setAttribute('stroke', strokeColor || '#14B8A6');
+  line.setAttribute('stroke', strokeColor || '#1FD65F');
   line.setAttribute('points', pts.join(' '));
   area.setAttribute('points', `0,145 ${pts.join(' ')} ${lastX},145`);
 }
@@ -798,12 +857,13 @@ function renderAlertsView() {
   setText('queueCount', `${queueItems.length} ${queueItems.length === 1 ? 'item' : 'items'}`);
 
   if (queueItems.length === 0) {
-    setHtmlIfChanged(queueEl, emptyState('happy', 'All stocked up', 'Every dispenser has plenty of soap.'));
+    setHtmlIfChanged(queueEl, emptyState('happy', 'All stocked up.', 'Every dispenser has plenty of soap.'));
   } else {
     setHtmlIfChanged(queueEl, queueItems.map(({ d, m }) => {
       const reachable = m.status !== 'offline';
       return `
       <div class="queue-item">
+        <span class="q-dot" style="background:${m.color}"></span>
         <div>
           <div class="q-name">${escapeHtml(d.name)}</div>
           <div class="q-desc">${escapeHtml(d.location || 'Unassigned')} · ${reachable ? `${m.pct}% left` : "can't reach it, check its Wi-Fi"}</div>
@@ -811,7 +871,7 @@ function renderAlertsView() {
         </div>
         <div class="inline-btns">
           <span class="level-badge level-${m.status}">${badgeHtml(m)}</span>
-          <button class="btn-primary btn-sm" onclick="markRestocked('${d.id}')">Restock</button>
+          <button class="btn-ink btn-sm" onclick="markRestocked('${d.id}')">Restock</button>
         </div>
       </div>`;
     }).join(''));
@@ -819,15 +879,13 @@ function renderAlertsView() {
 
   const logEl = document.getElementById('eventLogList');
   if (eventLogs.length === 0) {
-    setHtmlIfChanged(logEl, emptyState('quiet', 'Quiet so far', 'Refills and alerts will show up here as they happen.'));
+    setHtmlIfChanged(logEl, emptyState('quiet', 'Quiet so far.', 'Refills and alerts will show up here as they happen.'));
   } else {
     setHtmlIfChanged(logEl, eventLogs.map(log => `
       <div class="log-item t-${escapeHtml(log.type)}">
-        <div>
-          <div class="log-name">${escapeHtml(log.dispenserName)}</div>
-          <div class="log-msg">${escapeHtml(log.message)}</div>
-        </div>
         <span class="log-time">${escapeHtml(log.time)}</span>
+        <div class="log-name">${escapeHtml(log.dispenserName)}</div>
+        <div class="log-msg">${escapeHtml(log.message)}</div>
       </div>`).join(''));
   }
 }
@@ -1077,6 +1135,9 @@ function escapeHtml(str) {
 
 // ---------- Boot ----------
 loadState();
+drawContours();
+tickClock();
+setInterval(tickClock, 1000 * 15);
 renderAll();
 requestAnimationFrame(positionTabInk);
 if (document.fonts) document.fonts.ready.then(positionTabInk);

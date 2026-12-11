@@ -138,13 +138,13 @@ function getDispenserMetrics(d) {
 
   let status = 'offline';
   let label = 'OFFLINE';
-  let color = '#64748b';
+  let color = '#9AA3A0';
   let desc = 'Device unreachable';
 
   if (t.online && !t.hx711Ready) {
     status = 'error';
     label = 'SENSOR ERROR';
-    color = '#ef4444';
+    color = '#E5654B';
     desc = 'HX711 not detected — check wiring';
   } else if (t.online) {
     const tier = getGranularTier(pct);
@@ -153,13 +153,13 @@ function getDispenserMetrics(d) {
 
     if (pct <= emptyThreshold) {
       status = 'empty';
-      color = '#ef4444';
+      color = '#E5654B';
     } else if (pct <= halfThreshold) {
       status = 'half';
-      color = '#f59e0b';
+      color = '#E8A33D';
     } else {
       status = 'full';
-      color = '#22c55e';
+      color = '#3BAA6E';
     }
   }
 
@@ -277,6 +277,7 @@ function switchView(view) {
   document.getElementById('sidebar').classList.remove('open');
 
   renderAll();
+  if (view === 'fleet') requestAnimationFrame(positionTabInk);
 }
 
 function toggleSidebar() {
@@ -293,9 +294,160 @@ function toggleGlobalDemo(checked) {
 function toggleGlobalPause() {
   globalPaused = !globalPaused;
   document.getElementById('globalPauseBtn').textContent = globalPaused ? 'Resume' : 'Pause';
+  toast(globalPaused ? 'Live updates paused' : 'Live updates resumed');
   document.getElementById('pollingDot').className = globalPaused ? 'dot warn' : 'dot ok';
   document.getElementById('pollingText').textContent = globalPaused ? 'Paused' : `Polling ${POLL_MS}ms`;
   if (!globalPaused) pollAllDispensers();
+}
+
+// ---------- Motion helpers ----------
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tweening = new Set();
+let tweenFrame = null;
+
+// Smoothly roll a number toward its latest target. Readings arrive every 100ms,
+// so this eases continuously instead of restarting a fixed-length tween.
+function setNum(el, value, decimals = 0, suffix = '') {
+  if (!el) return;
+  if (value == null || !Number.isFinite(value)) {
+    tweening.delete(el);
+    el._cur = undefined;
+    el.textContent = '--';
+    return;
+  }
+  el._target = value;
+  el._dec = decimals;
+  el._suffix = suffix;
+  if (el._cur === undefined || REDUCED_MOTION) {
+    el._cur = value;
+    el.textContent = value.toFixed(decimals) + suffix;
+    return;
+  }
+  tweening.add(el);
+  if (!tweenFrame) tweenFrame = requestAnimationFrame(stepTweens);
+}
+
+function stepTweens() {
+  tweenFrame = null;
+  tweening.forEach(el => {
+    const diff = el._target - el._cur;
+    const snap = Math.pow(10, -el._dec) / 2;
+    if (Math.abs(diff) <= snap) {
+      el._cur = el._target;
+      tweening.delete(el);
+    } else {
+      el._cur += diff * 0.16;
+    }
+    el.textContent = el._cur.toFixed(el._dec) + el._suffix;
+  });
+  if (tweening.size) tweenFrame = requestAnimationFrame(stepTweens);
+}
+
+function replay(el, cls) {
+  if (!el || REDUCED_MOTION) return;
+  el.classList.remove(cls);
+  void el.getBoundingClientRect();
+  el.classList.add(cls);
+}
+
+function toast(message, kind = 'ok') {
+  const stack = document.getElementById('toastStack');
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.innerHTML = `<svg class="ic"><use href="#${kind === 'err' ? 'i-x' : 'i-check'}"/></svg><span></span>`;
+  t.querySelector('span').textContent = message;
+  stack.appendChild(t);
+  setTimeout(() => {
+    t.classList.add('out');
+    setTimeout(() => t.remove(), 320);
+  }, 2600);
+}
+
+const STATUS_ICONS = {
+  full: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  half: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15" /><path d="M12 12h7.5"/></svg>',
+  empty: '<svg viewBox="0 0 24 24"><path d="M12 4.5L21 19.5H3z"/><path d="M12 10.5v4M12 17.2v.1"/></svg>',
+  error: '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M10 10l4 4M14 10l-4 4"/></svg>',
+  offline: '<svg viewBox="0 0 24 24"><path d="M3.5 9.5a12 12 0 0 1 17 0M9.5 16a3.4 3.4 0 0 1 5 0M4 4l16 16"/></svg>'
+};
+
+function badgeHtml(m) {
+  return `${STATUS_ICONS[m.status] || ''}<span>${escapeHtml(m.label)}</span>`;
+}
+
+function setBadge(el, m) {
+  const key = m.status + '|' + m.label;
+  if (el._key === key) return;
+  el._key = key;
+  el.className = `level-badge level-${m.status}`;
+  el.innerHTML = badgeHtml(m);
+}
+
+// Bottle body spans y=38..148 (110 units). The level group's origin sits on the soap surface.
+function levelY(m, valid) {
+  if (!valid) return 156;
+  return 148 - (m.pct / 100) * 110;
+}
+
+const WAVE_D = 'M-14 0q8-3.5 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0V130H-14z';
+
+function bottleSvg(clipId) {
+  return `
+    <svg class="bottle dc-bottle" viewBox="0 0 100 160" aria-hidden="true">
+      <defs><clipPath id="${clipId}"><rect x="18" y="38" width="64" height="110" rx="16"/></clipPath></defs>
+      <path class="b-pump" d="M50 24V12h24a3 3 0 0 1 3 3v3M42 12h8"/>
+      <rect class="b-neck" x="40" y="24" width="20" height="14" rx="3"/>
+      <rect class="b-glass" x="18" y="38" width="64" height="110" rx="16"/>
+      <g clip-path="url(#${clipId})">
+        <g class="b-level" style="transform: translateY(156px)">
+          <g class="b-slosh">
+            <path class="wave wave-back" d="${WAVE_D}"/>
+            <path class="wave wave-front" d="${WAVE_D}"/>
+            <circle class="bubble" cx="34" cy="70" r="2.4"/>
+            <circle class="bubble" cx="52" cy="80" r="1.7"/>
+            <circle class="bubble" cx="64" cy="66" r="2.8"/>
+            <circle class="bubble" cx="43" cy="90" r="1.5"/>
+            <circle class="bubble" cx="58" cy="96" r="2"/>
+          </g>
+        </g>
+      </g>
+      <path class="b-shine" d="M28 54v58"/>
+      <path class="b-ticks" d="M74 120.5h6M74 93h6M74 65.5h6"/>
+      <rect class="b-outline" x="18" y="38" width="64" height="110" rx="16"/>
+    </svg>`;
+}
+
+// Shared visual update for any bottle + its card wrapper.
+function updateBottle(wrap, levelEl, sloshEl, d, m, valid) {
+  wrap.style.setProperty('--lvl', m.color);
+  wrap.classList.toggle('is-offline', !d.telemetry.online);
+  ['full', 'half', 'empty', 'error', 'offline'].forEach(s => wrap.classList.toggle('st-' + s, m.status === s));
+  levelEl.style.transform = `translateY(${levelY(m, valid).toFixed(1)}px)`;
+
+  const prevPct = wrap._pct;
+  const pct = valid ? m.pct : null;
+  if (prevPct != null && pct != null && Math.abs(pct - prevPct) >= 2) replay(sloshEl, 'go');
+  wrap._pct = pct;
+
+  const prevStatus = wrap._status;
+  if (prevStatus && prevStatus !== m.status && m.status === 'empty') replay(wrap, 'nudge');
+  wrap._status = m.status;
+}
+
+const EMPTY_ART = {
+  search: `<svg viewBox="0 0 64 64"><circle cx="28" cy="28" r="14"/><path d="M38.5 38.5L50 50"/><path class="accent" d="M21 29c2.4-2 4.6-2 7 0s4.6 2 7 0"/></svg>`,
+  happy: `<svg viewBox="0 0 64 64"><path d="M26 14V8h12M22 8h4"/><path d="M24 18v-4h12v4M22 18h20a5 5 0 0 1 5 5v26a7 7 0 0 1-7 7H24a7 7 0 0 1-7-7V23a5 5 0 0 1 5-5z"/><path class="accent" d="M17 30c4-3 8-3 12 0s8 3 12 0s5-2 6-1"/><path class="accent" d="M27 42c2.5 2.5 7.5 2.5 10 0"/></svg>`,
+  quiet: `<svg viewBox="0 0 64 64"><path d="M14 46V22a4 4 0 0 1 4-4h28a4 4 0 0 1 4 4v24"/><path d="M10 46h44"/><path class="accent" d="M22 30h20M22 37h12"/></svg>`
+};
+
+function emptyState(art, title, text) {
+  return `<div class="empty-state">${EMPTY_ART[art]}<div><strong>${title}</strong>${text}</div></div>`;
+}
+
+function setHtmlIfChanged(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
 }
 
 // ---------- Renderers ----------
@@ -318,15 +470,17 @@ function renderKpis() {
     else if (m.status === 'full') full++;
   });
 
-  document.getElementById('kpiTotal').textContent = dispensers.length;
+  setNum(document.getElementById('kpiTotal'), dispensers.length);
   document.getElementById('kpiOnlineMeta').textContent = `${online} online`;
-  document.getElementById('kpiEmpty').textContent = empty;
-  document.getElementById('kpiHalf').textContent = half;
-  document.getElementById('kpiFull').textContent = full;
+  const emptyEl = document.getElementById('kpiEmpty');
+  setNum(emptyEl, empty);
+  emptyEl.classList.toggle('has', empty > 0);
+  setNum(document.getElementById('kpiHalf'), half);
+  setNum(document.getElementById('kpiFull'), full);
 
   const alertCount = empty + half;
   const badge = document.getElementById('alertNavBadge');
-  badge.textContent = alertCount;
+  if (badge.textContent !== String(alertCount)) badge.textContent = alertCount;
   badge.hidden = alertCount === 0;
 }
 
@@ -335,81 +489,147 @@ function setFleetFilter(filter) {
   document.querySelectorAll('.filter-tab').forEach(b => {
     b.classList.toggle('active', b.dataset.filter === filter);
   });
+  positionTabInk();
   renderFleet();
+}
+
+function positionTabInk() {
+  const active = document.querySelector('.filter-tab.active');
+  const ink = document.getElementById('tabInk');
+  if (!active || !ink || !active.offsetWidth) return;
+  ink.style.width = active.offsetWidth - 16 + 'px';
+  ink.style.transform = `translateX(${active.offsetLeft + 8}px)`;
+}
+
+// Restock-worthy dispensers float to the top.
+const STATUS_ORDER = { empty: 0, error: 1, half: 2, offline: 3, full: 4 };
+const cardEls = new Map();
+
+function buildCard(d, index) {
+  const el = document.createElement('article');
+  el.className = 'dispenser-card enter';
+  el.style.animationDelay = `${index * 40}ms`;
+  el.addEventListener('animationend', e => {
+    if (e.target !== el) return;
+    el.classList.remove('enter', 'nudge');
+    el.style.animationDelay = '';
+  });
+  el.innerHTML = `
+    <div class="dc-top">
+      <div>
+        <div class="dc-name"></div>
+        <div class="dc-loc"></div>
+      </div>
+      <span class="level-badge"></span>
+    </div>
+    <div class="dc-body">
+      ${bottleSvg('clip-' + d.id)}
+      <div class="dc-metrics">
+        <div class="dc-pct"><span class="pct-num">--</span><small>%</small></div>
+        <div class="dc-grams"><b class="g-num">--</b> <span>g left</span></div>
+        <div class="dc-sub"><span class="dot"></span><span class="conn"></span><span class="url"></span></div>
+      </div>
+    </div>
+    <div class="dc-actions">
+      <button class="btn-ghost btn-sm" data-act="inspect">Inspect<svg class="ic"><use href="#i-arrow"/></svg></button>
+      <button class="btn-primary btn-sm" data-act="restock"><svg class="ic"><use href="#i-check"/></svg>Restocked</button>
+    </div>`;
+  el.querySelector('[data-act="inspect"]').addEventListener('click', () => inspectDispenser(el._id));
+  el.querySelector('[data-act="restock"]').addEventListener('click', () => markRestocked(el._id));
+  el._id = d.id;
+  el._refs = {
+    name: el.querySelector('.dc-name'),
+    loc: el.querySelector('.dc-loc'),
+    badge: el.querySelector('.level-badge'),
+    level: el.querySelector('.b-level'),
+    slosh: el.querySelector('.b-slosh'),
+    pct: el.querySelector('.pct-num'),
+    grams: el.querySelector('.g-num'),
+    dot: el.querySelector('.dc-sub .dot'),
+    conn: el.querySelector('.dc-sub .conn'),
+    url: el.querySelector('.dc-sub .url')
+  };
+  return el;
+}
+
+function updateCard(el, d, m) {
+  const r = el._refs;
+  const t = d.telemetry;
+  const isSim = globalDemo || d.simulated;
+  const valid = t.online && t.hx711Ready;
+
+  if (r.name.textContent !== d.name) r.name.textContent = d.name;
+  const loc = d.location || 'Unassigned';
+  if (r.loc.textContent !== loc) r.loc.textContent = loc;
+  setBadge(r.badge, m);
+  updateBottle(el, r.level, r.slosh, d, m, valid);
+
+  setNum(r.pct, valid ? m.pct : null, 0);
+  setNum(r.grams, valid ? m.netSoap : null, 1);
+
+  const dotCls = !t.online ? 'dot err' : (isSim ? 'dot demo' : 'dot ok');
+  if (r.dot.className !== dotCls) r.dot.className = dotCls;
+  const conn = !t.online ? 'Offline ·' : (isSim ? 'Demo ·' : 'Live ·');
+  if (r.conn.textContent !== conn) r.conn.textContent = conn;
+  const url = (d.url || '').replace(/^https?:\/\//, '') || 'cloud';
+  if (r.url.textContent !== url) r.url.textContent = url;
 }
 
 function renderFleet() {
   const grid = document.getElementById('fleetGrid');
   const query = (document.getElementById('fleetSearch').value || '').trim().toLowerCase();
 
-  const filtered = dispensers.filter(d => {
-    const m = getDispenserMetrics(d);
-    if (fleetFilter !== 'all' && m.status !== fleetFilter) return false;
-    if (query) {
-      const hay = `${d.name} ${d.location} ${d.url}`.toLowerCase();
-      if (!hay.includes(query)) return false;
-    }
-    return true;
-  });
+  const rows = dispensers
+    .map((d, i) => ({ d, m: getDispenserMetrics(d), i }))
+    .filter(({ d, m }) => {
+      if (fleetFilter !== 'all' && m.status !== fleetFilter) return false;
+      if (query) {
+        const hay = `${d.name} ${d.location} ${d.url}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => (STATUS_ORDER[a.m.status] - STATUS_ORDER[b.m.status]) || (a.i - b.i));
 
-  if (filtered.length === 0) {
-    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No dispensers match the current filter.</div>`;
+  if (rows.length === 0) {
+    cardEls.clear();
+    const html = query
+      ? emptyState('search', 'Nothing by that name', 'Try a different word, or clear the search.')
+      : fleetFilter === 'all'
+        ? emptyState('quiet', 'No dispensers yet', 'Add one to start watching its soap level.')
+        : emptyState('happy', 'Nothing here', `No dispensers are ${fleetFilter} right now.`);
+    setHtmlIfChanged(grid, html);
     return;
   }
 
-  grid.innerHTML = filtered.map(d => {
-    const m = getDispenserMetrics(d);
-    const isSim = globalDemo || d.simulated;
-    const fillH = ((m.pct / 100) * 98).toFixed(1);
-    const fillY = (143 - parseFloat(fillH)).toFixed(1);
-    const connDotClass = !d.telemetry.online ? 'err' : (isSim ? 'demo' : 'ok');
-    const connLabel = !d.telemetry.online ? 'Offline' : (isSim ? 'Demo' : 'Live');
+  if (grid._html) {
+    grid._html = null;
+    grid.innerHTML = '';
+  }
 
-    return `
-      <article class="dispenser-card">
-        <div class="dc-top">
-          <div>
-            <div class="dc-name">${escapeHtml(d.name)}</div>
-            <div class="dc-loc">${escapeHtml(d.location || 'Unassigned')}</div>
-          </div>
-          <span class="level-badge level-${m.status}">${m.label}</span>
-        </div>
+  const keep = new Set(rows.map(r => r.d.id));
+  cardEls.forEach((el, id) => {
+    if (!keep.has(id)) {
+      el.remove();
+      cardEls.delete(id);
+    }
+  });
 
-        <div class="dc-body">
-          <svg class="dc-bottle" viewBox="0 0 100 155" aria-hidden="true">
-            <defs><clipPath id="clip-${d.id}"><rect x="20" y="45" width="60" height="98" rx="14"/></clipPath></defs>
-            <rect x="44" y="8" width="12" height="18" rx="2" fill="#94a3b8"/>
-            <path d="M44 10L72 10L76 16L56 16Z" fill="#cbd5e1"/>
-            <rect x="38" y="26" width="24" height="12" rx="3" fill="#64748b"/>
-            <rect x="34" y="38" width="32" height="8" rx="2" fill="#475569"/>
-            <g clip-path="url(#clip-${d.id})">
-              <rect x="20" y="45" width="60" height="98" fill="#0f172a"/>
-              <rect x="20" y="${fillY}" width="60" height="${fillH}" fill="${m.color}"/>
-            </g>
-            <rect x="20" y="45" width="60" height="98" rx="14" fill="none" stroke="#94a3b8" stroke-width="2.5"/>
-            <text x="50" y="102" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="800">${(d.telemetry.online && d.telemetry.hx711Ready) ? m.pct + '%' : '--'}</text>
-          </svg>
+  let fresh = 0;
+  rows.forEach(({ d, m }) => {
+    let el = cardEls.get(d.id);
+    if (!el) {
+      el = buildCard(d, fresh++);
+      cardEls.set(d.id, el);
+    }
+    updateCard(el, d, m);
+  });
 
-          <div class="dc-metrics">
-            <div class="dc-grams">${(d.telemetry.online && d.telemetry.hx711Ready) ? m.netSoap.toFixed(1) : '--'} <span>g soap</span></div>
-            <div class="dc-sub">
-              <span class="dot ${connDotClass}" style="display:inline-block;vertical-align:middle;margin-right:4px;"></span>
-              ${connLabel} · ${escapeHtml(d.url)}
-            </div>
-          </div>
-        </div>
-
-        <div class="progress-track">
-          <div class="progress-fill" style="width:${d.telemetry.online ? m.pct : 0}%;background:${m.color};"></div>
-        </div>
-
-        <div class="dc-actions">
-          <button class="btn-secondary btn-sm" onclick="inspectDispenser('${d.id}')">Inspect</button>
-          <button class="btn-primary btn-sm" onclick="markRestocked('${d.id}')">Restocked</button>
-        </div>
-      </article>
-    `;
-  }).join('');
+  // Re-append only when the order actually changed: moving nodes restarts their animations.
+  const current = Array.from(grid.children);
+  const wanted = rows.map(r => cardEls.get(r.d.id));
+  const same = current.length === wanted.length && current.every((el, i) => el === wanted[i]);
+  if (!same) wanted.forEach(el => grid.appendChild(el));
 }
 
 function inspectDispenser(id) {
@@ -422,11 +642,16 @@ function renderDetailSelectors() {
   const calSel = document.getElementById('calSelect');
 
   const opts = dispensers.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
-  if (detailSel.innerHTML !== opts) detailSel.innerHTML = opts;
-  if (calSel.innerHTML !== opts) calSel.innerHTML = opts;
+  if (detailSel._opts !== opts) { detailSel._opts = opts; detailSel.innerHTML = opts; }
+  if (calSel._opts !== opts) {
+    const keepVal = calSel.value;
+    calSel._opts = opts;
+    calSel.innerHTML = opts;
+    if (keepVal && dispensers.some(d => d.id === keepVal)) calSel.value = keepVal;
+  }
 
   if (activeDetailId && dispensers.some(d => d.id === activeDetailId)) {
-    detailSel.value = activeDetailId;
+    if (detailSel.value !== activeDetailId) detailSel.value = activeDetailId;
   } else if (dispensers.length > 0) {
     activeDetailId = dispensers[0].id;
     detailSel.value = activeDetailId;
@@ -435,6 +660,9 @@ function renderDetailSelectors() {
 
 function selectDetailDispenser(id) {
   activeDetailId = id;
+  const hero = document.getElementById('detailHero');
+  hero._pct = undefined;
+  hero._status = undefined;
   populateDetailConfigForm();
   renderDetailView();
 }
@@ -468,11 +696,17 @@ function saveDetailConfig() {
   renderDetailView();
 }
 
+function setText(id, value) {
+  const el = document.getElementById(id);
+  const v = String(value);
+  if (el.textContent !== v) el.textContent = v;
+}
+
 function renderDetailView() {
   const d = dispensers.find(item => item.id === activeDetailId);
   if (!d) return;
 
-  // Ensure config inputs stay synced if user just switched tabs
+  // Keep config inputs in sync unless the user is typing in them
   if (document.activeElement?.closest('#view-detail .form-grid') == null) {
     populateDetailConfigForm();
   }
@@ -482,53 +716,51 @@ function renderDetailView() {
   const isSim = globalDemo || d.simulated;
   const base = (d.url || '').trim().replace(/\/+$/, '');
 
-  document.getElementById('dName').textContent = d.name;
-  document.getElementById('dLocation').textContent = d.location ? `· ${d.location}` : '';
-  document.getElementById('dModeTag').textContent = isSim ? 'DEMO' : 'LIVE ESP32';
+  setText('dName', d.name);
+  setText('dLocation', d.location ? `· ${d.location}` : '');
+  setText('dModeTag', isSim ? 'Demo' : 'Live ESP32');
   document.getElementById('simUseBtn').disabled = !isSim;
 
   document.getElementById('dWifiLink').href = base + '/wifi';
   document.getElementById('dRawLink').href = base + '/data';
 
   const connDot = document.getElementById('dConnDot');
-  const connText = document.getElementById('dConnText');
   if (t.online) {
     connDot.className = isSim ? 'dot demo' : 'dot ok';
-    connText.textContent = isSim ? 'Simulated Online' : `Online (${t.ip})`;
+    setText('dConnText', isSim ? 'Simulated' : `Online · ${t.ip}`);
   } else {
     connDot.className = 'dot err';
-    connText.textContent = 'Offline / Unreachable';
+    setText('dConnText', "Can't reach it");
   }
 
   document.getElementById('dHxDot').className = t.hx711Ready ? 'dot ok' : 'dot warn';
-  document.getElementById('dHxText').textContent = t.hx711Ready ? 'HX711: Ready' : 'HX711: Not Ready';
+  setText('dHxText', t.hx711Ready ? 'HX711 ready' : 'HX711 not ready');
 
   const validReading = t.online && t.hx711Ready;
-  document.getElementById('dNetGrams').textContent = validReading ? m.netSoap.toFixed(1) : '--';
-  document.getElementById('dTotalGrams').textContent = validReading ? `${t.weightGrams.toFixed(1)} g` : '--';
-  document.getElementById('dRawVal').textContent = validReading ? t.raw : '--';
-  document.getElementById('dCalFactor').textContent = t.online ? t.calibrationFactor : '--';
-  document.getElementById('dBottlePct').textContent = validReading ? `${m.pct}%` : '--';
+  setNum(document.getElementById('dNetGrams'), validReading ? m.netSoap : null, 1);
+  setNum(document.getElementById('dTotalGrams'), validReading ? t.weightGrams : null, 1, ' g');
+  setText('dRawVal', validReading ? t.raw : '--');
+  setText('dCalFactor', t.online ? t.calibrationFactor : '--');
+  setNum(document.getElementById('dBottlePct'), validReading ? m.pct : null, 0, '%');
 
-  const fillH = validReading ? (m.pct / 100) * 98 : 0;
-  const liq = document.getElementById('dSoapLiquid');
-  liq.setAttribute('y', (143 - fillH).toFixed(1));
-  liq.setAttribute('height', fillH.toFixed(1));
-  liq.setAttribute('fill', m.color);
+  updateBottle(
+    document.getElementById('detailHero'),
+    document.getElementById('dSoapLiquid'),
+    document.getElementById('dSlosh'),
+    d, m, validReading
+  );
 
   const bar = document.getElementById('dSoapBar');
   bar.style.width = (validReading ? m.pct : 0) + '%';
   bar.style.background = m.color;
 
-  const badge = document.getElementById('dLevelBadge');
-  badge.className = `level-badge level-${m.status}`;
-  badge.textContent = m.label;
+  setBadge(document.getElementById('dLevelBadge'), m);
 
-  document.getElementById('dLblEmpty').textContent = d.emptyPct;
-  document.getElementById('dLblHalfLow').textContent = d.emptyPct;
-  document.getElementById('dLblHalfHigh').textContent = d.halfPct;
-  document.getElementById('dLblFull').textContent = d.halfPct;
-  document.getElementById('dNetInfo').textContent = `Wi-Fi: ${t.ssid} · IP: ${t.ip}`;
+  setText('dLblEmpty', d.emptyPct);
+  setText('dLblHalfLow', d.emptyPct);
+  setText('dLblHalfHigh', d.halfPct);
+  setText('dLblFull', d.halfPct);
+  setText('dNetInfo', `Wi-Fi: ${t.ssid} · IP: ${t.ip}`);
 
   renderDetailChart(t.history, m.color);
 }
@@ -536,6 +768,7 @@ function renderDetailView() {
 function renderDetailChart(history, strokeColor) {
   const line = document.getElementById('dChartLine');
   const area = document.getElementById('dChartArea');
+  document.querySelector('.chart-wrap').style.color = strokeColor || '#14B8A6';
   if (!history || history.length < 2) {
     line.setAttribute('points', '0,145 800,145');
     area.setAttribute('points', '0,145 800,145');
@@ -550,7 +783,7 @@ function renderDetailChart(history, strokeColor) {
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
   const lastX = (((history.length - 1) / (HISTORY_MAX - 1)) * 800).toFixed(1);
-  line.setAttribute('stroke', strokeColor || '#38bdf8');
+  line.setAttribute('stroke', strokeColor || '#14B8A6');
   line.setAttribute('points', pts.join(' '));
   area.setAttribute('points', `0,145 ${pts.join(' ')} ${lastX},145`);
 }
@@ -559,40 +792,43 @@ function renderAlertsView() {
   const queueEl = document.getElementById('restockQueue');
   const queueItems = dispensers
     .map(d => ({ d, m: getDispenserMetrics(d) }))
-    .filter(({ m }) => m.status === 'empty' || m.status === 'half' || m.status === 'offline');
+    .filter(({ m }) => m.status === 'empty' || m.status === 'half' || m.status === 'offline' || m.status === 'error')
+    .sort((a, b) => STATUS_ORDER[a.m.status] - STATUS_ORDER[b.m.status]);
 
-  document.getElementById('queueCount').textContent = `${queueItems.length} items`;
+  setText('queueCount', `${queueItems.length} ${queueItems.length === 1 ? 'item' : 'items'}`);
 
   if (queueItems.length === 0) {
-    queueEl.innerHTML = `<div class="empty-state">All dispensers are healthy and stocked.</div>`;
+    setHtmlIfChanged(queueEl, emptyState('happy', 'All stocked up', 'Every dispenser has plenty of soap.'));
   } else {
-    queueEl.innerHTML = queueItems.map(({ d, m }) => `
+    setHtmlIfChanged(queueEl, queueItems.map(({ d, m }) => {
+      const reachable = m.status !== 'offline';
+      return `
       <div class="queue-item">
         <div>
-          <div style="font-weight:700;font-size:14px;">${escapeHtml(d.name)}</div>
-          <div style="font-size:12px;color:var(--muted);">${escapeHtml(d.location || '')} · ${m.desc} (${m.pct}%)</div>
+          <div class="q-name">${escapeHtml(d.name)}</div>
+          <div class="q-desc">${escapeHtml(d.location || 'Unassigned')} · ${reachable ? `${m.pct}% left` : "can't reach it, check its Wi-Fi"}</div>
+          ${reachable ? `<div class="q-meter"><i style="width:${m.pct}%;background:${m.color}"></i></div>` : ''}
         </div>
         <div class="inline-btns">
-          <span class="level-badge level-${m.status}">${m.label}</span>
+          <span class="level-badge level-${m.status}">${badgeHtml(m)}</span>
           <button class="btn-primary btn-sm" onclick="markRestocked('${d.id}')">Restock</button>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join(''));
   }
 
   const logEl = document.getElementById('eventLogList');
   if (eventLogs.length === 0) {
-    logEl.innerHTML = `<div class="empty-state">No restock or alert events recorded yet.</div>`;
+    setHtmlIfChanged(logEl, emptyState('quiet', 'Quiet so far', 'Refills and alerts will show up here as they happen.'));
   } else {
-    logEl.innerHTML = eventLogs.map(log => `
-      <div class="log-item">
+    setHtmlIfChanged(logEl, eventLogs.map(log => `
+      <div class="log-item t-${escapeHtml(log.type)}">
         <div>
-          <div style="font-weight:600;font-size:13px;">${escapeHtml(log.dispenserName)}</div>
-          <div style="font-size:12.5px;color:var(--muted);">${escapeHtml(log.message)}</div>
+          <div class="log-name">${escapeHtml(log.dispenserName)}</div>
+          <div class="log-msg">${escapeHtml(log.message)}</div>
         </div>
         <span class="log-time">${escapeHtml(log.time)}</span>
-      </div>
-    `).join('');
+      </div>`).join(''));
   }
 }
 
@@ -618,6 +854,7 @@ async function markRestocked(id) {
   }
   const msg = `Staff confirmed refill (full dispenser weight: ${d.fullGrams} g).`;
   addLog('restocked', d.name, msg);
+  toast(`${d.name} marked as restocked`);
   try {
     await fetch('/api/restock', {
       method: 'POST',
@@ -758,6 +995,8 @@ async function runCalibrate() {
 // ---------- Add / Delete / Reset / Export ----------
 function openAddModal() {
   document.getElementById('addModal').hidden = false;
+  document.getElementById('sidebar').classList.remove('open');
+  setTimeout(() => document.getElementById('newName').focus(), 60);
 }
 
 function closeAddModal() {
@@ -770,7 +1009,7 @@ function submitAddDispenser(e) {
     id: 'disp-' + Date.now(),
     name: document.getElementById('newName').value.trim(),
     location: document.getElementById('newLocation').value.trim(),
-    url: document.getElementById('newUrl').value.trim() || 'http://192.168.0.106',
+    url: document.getElementById('newUrl').value.trim() || 'http://192.168.1.24',
     fullGrams: Math.max(1, parseFloat(document.getElementById('newFull').value) || 500),
     bottleGrams: Math.max(0, parseFloat(document.getElementById('newBottle').value) || 0),
     halfPct: 50,
@@ -782,6 +1021,7 @@ function submitAddDispenser(e) {
   dispensers.push(newDisp);
   saveDispensers();
   addLog('info', newDisp.name, 'Dispenser added to fleet.');
+  toast(`${newDisp.name} added`);
   closeAddModal();
   e.target.reset();
   pollSingleDispenser(newDisp.id);
@@ -789,13 +1029,16 @@ function submitAddDispenser(e) {
 
 function deleteDispenser(id) {
   if (dispensers.length <= 1) {
-    alert('At least one dispenser must remain in the fleet.');
+    toast('Keep at least one dispenser in the fleet', 'err');
     return;
   }
   const d = dispensers.find(item => item.id === id);
   dispensers = dispensers.filter(item => item.id !== id);
   saveDispensers();
-  if (d) addLog('info', d.name, 'Dispenser removed from fleet.');
+  if (d) {
+    addLog('info', d.name, 'Dispenser removed from fleet.');
+    toast(`${d.name} removed`);
+  }
   activeDetailId = dispensers[0].id;
   switchView('fleet');
 }
@@ -835,6 +1078,19 @@ function escapeHtml(str) {
 // ---------- Boot ----------
 loadState();
 renderAll();
+requestAnimationFrame(positionTabInk);
+if (document.fonts) document.fonts.ready.then(positionTabInk);
+window.addEventListener('resize', positionTabInk);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !document.getElementById('addModal').hidden) closeAddModal();
+});
+document.getElementById('addModal').addEventListener('click', e => {
+  if (e.target.id === 'addModal') closeAddModal();
+});
+document.addEventListener('click', e => {
+  const sb = document.getElementById('sidebar');
+  if (sb.classList.contains('open') && !sb.contains(e.target) && !e.target.closest('.mobile-menu-btn')) sb.classList.remove('open');
+});
 fetchCloudLogs();
 pollAllDispensers();
 const effectivePollMs = POLL_MS;

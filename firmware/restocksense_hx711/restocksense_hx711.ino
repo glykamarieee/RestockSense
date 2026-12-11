@@ -50,6 +50,12 @@ long currentRawReading = 0;
 unsigned long lastScaleReadMs = 0;
 unsigned long lastScaleSuccessMs = 0;
 unsigned long lastCloudPushMs = 0;
+unsigned long lastSerialLogMs = 0;
+
+// ---------- Responsiveness tuning ----------
+const unsigned long CLOUD_PUSH_MS = 300;  // how often readings are sent to the website
+const float SNAP_GRAMS = 5.0f;            // changes bigger than this show instantly
+const float SMOOTHING = 0.5f;             // 0..1, higher = less smoothing for small noise
 
 bool isHx711Connected() {
   return (lastScaleSuccessMs > 0 && (millis() - lastScaleSuccessMs < 5000));
@@ -692,22 +698,31 @@ void loop() {
     wifiLostSinceMs = 0;
   }
 
-  // Read HX711 every 200ms
-  if (millis() - lastScaleReadMs >= 200) {
-    lastScaleReadMs = millis();
-    if (scale.wait_ready_timeout(50)) {
-      long r = scale.read();
-      if (r != 0 && r != -1) {
-        currentRawReading = r;
-        currentWeightGrams = scale.get_units(3);
-        lastScaleSuccessMs = millis();
+  // Read HX711 as soon as a new sample is ready (~10 per second), without blocking.
+  // One raw read per sample; a light filter smooths noise but jumps straight to
+  // big changes (bottle placed/removed, refill) so there is no lag.
+  if (scale.is_ready()) {
+    long r = scale.read();
+    if (r != 0 && r != -1) {
+      lastScaleReadMs = millis();
+      currentRawReading = r;
+      float factor = scale.get_scale();
+      float grams = (factor != 0.0f) ? (float)(r - scale.get_offset()) / factor : 0.0f;
+      if (lastScaleSuccessMs == 0 || fabs(grams - currentWeightGrams) > SNAP_GRAMS) {
+        currentWeightGrams = grams;
+      } else {
+        currentWeightGrams += (grams - currentWeightGrams) * SMOOTHING;
+      }
+      lastScaleSuccessMs = millis();
+      if (millis() - lastSerialLogMs >= 500) {
+        lastSerialLogMs = millis();
         Serial.printf("[HX711] Weight: %.2f g (raw: %ld)\n", currentWeightGrams, currentRawReading);
       }
     }
   }
 
-  // Push telemetry to Cloud Website URL every 1000ms when connected
-  if (cloudUrl.length() > 0 && WiFi.status() == WL_CONNECTED && (millis() - lastCloudPushMs >= 1000)) {
+  // Push telemetry to the cloud website several times a second over one kept-alive connection
+  if (cloudUrl.length() > 0 && WiFi.status() == WL_CONNECTED && (millis() - lastCloudPushMs >= CLOUD_PUSH_MS)) {
     lastCloudPushMs = millis();
     String endpoint = cloudUrl + "/api/telemetry";
     String ipStr = WiFi.localIP().toString();
@@ -720,16 +735,24 @@ void loop() {
                      ",\"ssid\":" + jsonString(WiFi.SSID().c_str()) +
                      ",\"ip\":" + jsonString(ipStr.c_str()) + "}";
 
-    HTTPClient http;
-    http.setTimeout(3000);
-    bool began = false;
-    WiFiClientSecure secureClient;
-    WiFiClient plainClient;
-    if (endpoint.startsWith("https://")) {
-      secureClient.setInsecure();
-      began = http.begin(secureClient, endpoint);
-    } else {
-      began = http.begin(plainClient, endpoint);
+    // Reuse one connection between pushes: a fresh HTTPS handshake each time took 1-2 s
+    // and blocked scale reads. The HTTPClient/clients are static so keep-alive survives.
+    static HTTPClient http;
+    static WiFiClientSecure secureClient;
+    static WiFiClient plainClient;
+    static String connectedEndpoint = "";
+    bool began = true;
+    if (connectedEndpoint != endpoint || !http.connected()) {
+      http.end();
+      http.setReuse(true);
+      http.setTimeout(2000);
+      if (endpoint.startsWith("https://")) {
+        secureClient.setInsecure();
+        began = http.begin(secureClient, endpoint);
+      } else {
+        began = http.begin(plainClient, endpoint);
+      }
+      connectedEndpoint = began ? endpoint : "";
     }
     if (began) {
       http.addHeader("Content-Type", "application/json");
@@ -762,10 +785,15 @@ void loop() {
             }
           }
         }
-      } else if (code <= 0 || code >= 400) {
-        Serial.printf("[Cloud] POST %s -> %d\n", endpoint.c_str(), code);
+      } else {
+        if (code <= 0 || code >= 400) Serial.printf("[Cloud] POST %s -> %d\n", endpoint.c_str(), code);
+        if (code > 0) http.getString();  // drain the body so the connection can be reused
       }
-      http.end();
+      if (code <= 0) {
+        // Connection dropped: start fresh on the next push.
+        http.end();
+        connectedEndpoint = "";
+      }
     }
   }
 

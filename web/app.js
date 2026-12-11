@@ -336,7 +336,7 @@ function stepTweens() {
       el._cur = el._target;
       tweening.delete(el);
     } else {
-      el._cur += diff * 0.16;
+      el._cur += diff * 0.45;
     }
     el.textContent = el._cur.toFixed(el._dec) + el._suffix;
   });

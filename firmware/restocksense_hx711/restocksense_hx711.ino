@@ -8,7 +8,7 @@
  *   HX711 SCK -> GPIO 33
  *
  * Wi-Fi Setup Portal (matches SafeDegrees flow):
- *   - On first boot (or if saved Wi-Fi fails), starts WPA2 hotspot "RestockSense" (password: "seno2026")
+ *   - On first boot (or if saved Wi-Fi fails), starts WPA2 hotspot "RestockSense" (password: "ppg2026")
  *   - Captive portal at http://192.168.4.1 (or http://restocksense.local/wifi when connected)
  *   - Hold onboard BOOT button (GPIO 0) for 3s, or send "RESET_WIFI" over Serial, to reset Wi-Fi
  */
@@ -29,7 +29,7 @@ const int WIFI_RESET_BTN_PIN = 0;  // Onboard BOOT button (hold 3s to reset Wi-F
 
 // ---------- Wi-Fi Portal Config ----------
 const char* AP_SSID   = "RestockSense";
-const char* AP_PASS   = "seno2026";
+const char* AP_PASS   = "ppg2026";
 const char* MDNS_NAME = "restocksense";
 
 WebServer server(80);

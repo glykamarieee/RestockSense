@@ -2,7 +2,9 @@ const STORAGE_KEY = 'rs_v4_dispensers';
 const LOGS_KEY = 'rs_v4_logs';
 const DEMO_KEY = 'rs_v4_global_demo';
 const HISTORY_MAX = 50;
-const POLL_MS = 100;
+const POLL_MS = 100;             // demo data, or an ESP32 on the same Wi-Fi
+const CLOUD_POLL_MS = 500;       // the website's own data while the device is sending
+const CLOUD_IDLE_POLL_MS = 3000; // the same, while the device is off
 
 let dispensers = [];
 let eventLogs = [];
@@ -170,14 +172,45 @@ function getDispenserMetrics(d) {
 }
 
 let isPolling = false;
+const nextCloudPoll = new Map();
+
+function usesCloud(d) {
+  if (globalDemo || d.simulated) return false;
+  const base = (d.url || '').trim().replace(/\/+$/, '');
+  return !base || base === window.location.origin || base === 'cloud';
+}
+
+// Every cloud request counts towards the free hosting limit, so ask only as often
+// as something can have changed, and not at all from a tab nobody is looking at.
+function isDue(d) {
+  if (!usesCloud(d)) return true;
+  return !document.hidden && Date.now() >= (nextCloudPoll.get(d.id) || 0);
+}
+
+function pollingLabel() {
+  const cloud = dispensers.filter(usesCloud);
+  const ms = cloud.length === 0 || cloud.length < dispensers.length
+    ? POLL_MS
+    : cloud.some(d => d.telemetry.online) ? CLOUD_POLL_MS : CLOUD_IDLE_POLL_MS;
+  return ms < 1000 ? `Polling ${ms}ms` : `Polling ${ms / 1000}s`;
+}
+
+function showPollingLabel() {
+  const el = document.getElementById('pollingText');
+  const text = globalPaused ? 'Paused' : pollingLabel();
+  if (el.textContent !== text) el.textContent = text;
+}
 
 // ---------- Polling & Simulation ----------
 async function pollAllDispensers() {
   if (globalPaused || isPolling) return;
+  const due = dispensers.filter(isDue);
+  if (due.length === 0) return;
   isPolling = true;
   try {
-    await Promise.all(dispensers.map(d => pollSingleDispenser(d.id, true)));
+    await Promise.all(due.map(d => pollSingleDispenser(d.id, true)));
     renderAll();
+    showPollingLabel();
   } finally {
     isPolling = false;
   }
@@ -253,6 +286,7 @@ async function pollSingleDispenser(id, skipRender = false) {
     }
   }
   d.telemetry.lastStatus = m.status;
+  if (usesCloud(d)) nextCloudPoll.set(id, Date.now() + (d.telemetry.online ? CLOUD_POLL_MS : CLOUD_IDLE_POLL_MS));
 
   if (!skipRender) renderAll();
 }
@@ -299,7 +333,7 @@ function toggleGlobalPause() {
   document.getElementById('globalPauseBtn').textContent = globalPaused ? 'Resume' : 'Pause';
   toast(globalPaused ? 'Live updates paused' : 'Live updates resumed');
   document.getElementById('pollingDot').className = globalPaused ? 'dot warn' : 'dot ok';
-  document.getElementById('pollingText').textContent = globalPaused ? 'Paused' : `Polling ${POLL_MS}ms`;
+  showPollingLabel();
   if (!globalPaused) pollAllDispensers();
 }
 
@@ -1284,7 +1318,6 @@ document.addEventListener('click', e => {
 });
 fetchCloudLogs();
 pollAllDispensers();
-const effectivePollMs = POLL_MS;
-document.getElementById('pollingText').textContent = `Polling ${effectivePollMs}ms`;
-setInterval(pollAllDispensers, effectivePollMs);
+showPollingLabel();
+setInterval(pollAllDispensers, POLL_MS);
 runIntro();

@@ -53,7 +53,9 @@ unsigned long lastCloudPushMs = 0;
 unsigned long lastSerialLogMs = 0;
 
 // ---------- Responsiveness tuning ----------
-const unsigned long CLOUD_PUSH_MS = 300;  // how often readings are sent to the website
+const unsigned long CLOUD_PUSH_MS = 300;   // how often readings are sent while the weight is changing
+const unsigned long CLOUD_IDLE_MS = 5000;  // how often while it is steady (keeps free hosting within its limits)
+const float CLOUD_CHANGE_GRAMS = 1.0f;     // a change this big counts as the weight changing
 const float SNAP_GRAMS = 5.0f;            // changes bigger than this show instantly
 const float SMOOTHING = 0.5f;             // 0..1, higher = less smoothing for small noise
 
@@ -296,7 +298,7 @@ void handleWifiPortalPage() {
                 "<input id='pass' name='pass' type='password' value='" + htmlAttrEscape(savedPass) + "' placeholder='Enter Wi-Fi password (blank if open)'>"
                 "<label style='font-weight:400;font-size:12px;margin-top:6px'><input type='checkbox' onchange=\"document.getElementById('pass').type=this.checked?'text':'password'\"> Show password</label>"
                 "<label>Cloud Website URL (optional)</label>"
-                "<input id='cloud' name='cloud' type='text' value='" + htmlAttrEscape(cloudUrl) + "' placeholder='https://your-app.onrender.com'>"
+                "<input id='cloud' name='cloud' type='text' value='" + htmlAttrEscape(cloudUrl) + "' placeholder='https://your-app.vercel.app'>"
                 "<label>Device Key (optional)</label>"
                 "<input id='dkey' name='dkey' type='password' value='" + htmlAttrEscape(deviceKey) + "' placeholder='Leave blank if none'>"
                 "<button id='saveBtn' class='save' type='submit'>Save &amp; Connect</button>"
@@ -721,9 +723,13 @@ void loop() {
     }
   }
 
-  // Push telemetry to the cloud website several times a second over one kept-alive connection
-  if (cloudUrl.length() > 0 && WiFi.status() == WL_CONNECTED && (millis() - lastCloudPushMs >= CLOUD_PUSH_MS)) {
+  // Push telemetry to the cloud website over one kept-alive connection: several times a
+  // second while the weight is changing, and every few seconds while it is steady
+  static float lastPushedGrams = 0.0f;
+  bool weightChanged = fabs(currentWeightGrams - lastPushedGrams) >= CLOUD_CHANGE_GRAMS;
+  if (cloudUrl.length() > 0 && WiFi.status() == WL_CONNECTED && (millis() - lastCloudPushMs >= (weightChanged ? CLOUD_PUSH_MS : CLOUD_IDLE_MS))) {
     lastCloudPushMs = millis();
+    lastPushedGrams = currentWeightGrams;
     String endpoint = cloudUrl + "/api/telemetry";
     String ipStr = WiFi.localIP().toString();
     String payload = "{\"deviceKey\":" + jsonString(deviceKey.length() > 0 ? deviceKey.c_str() : "restocksense-01") +

@@ -179,14 +179,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @keyframes ping-soft { 50% { box-shadow: 0 0 0 5px rgba(238,90,60,.18); } }
 
 /* Inputs */
-input[type="text"], input[type="number"], select {
+input[type="text"], input[type="number"], input[type="password"], select {
   width: 100%; height: 44px; padding: 0 2px;
   border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent;
   font: 400 15px var(--f); color: var(--ink); letter-spacing: -.01em;
   transition: border-color .25s;
 }
-input[type="number"] { font-family: var(--f-mono); font-size: 14px; }
-input[type="text"]:focus, input[type="number"]:focus, select:focus { outline: none; border-color: var(--ink); }
+input[type="number"], input[type="password"] { font-family: var(--f-mono); font-size: 14px; }
+input[type="text"]:focus, input[type="number"]:focus, input[type="password"]:focus, select:focus { outline: none; border-color: var(--ink); }
 input::placeholder { color: var(--faint); }
 select {
   appearance: none; cursor: pointer; padding-right: 28px;

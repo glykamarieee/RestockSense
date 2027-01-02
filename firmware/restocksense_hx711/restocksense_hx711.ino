@@ -295,12 +295,12 @@ void handleWifiPortalPage() {
                 "<label>Wi-Fi Name (2.4GHz SSID)</label>"
                 "<input id='ssid' name='ssid' type='text' value='" + htmlAttrEscape(savedSsid) + "' placeholder='Tap a network above or type SSID' required>"
                 "<label>Wi-Fi Password</label>"
-                "<input id='pass' name='pass' type='password' value='" + htmlAttrEscape(savedPass) + "' placeholder='Enter Wi-Fi password (blank if open)'>"
+                "<input id='pass' name='pass' type='password' placeholder='" + String(savedPass.length() > 0 ? "Saved. Leave blank to keep it" : "Enter Wi-Fi password (blank if open)") + "'>"
                 "<label style='font-weight:400;font-size:12px;margin-top:6px'><input type='checkbox' onchange=\"document.getElementById('pass').type=this.checked?'text':'password'\"> Show password</label>"
                 "<label>Cloud Website URL (optional)</label>"
                 "<input id='cloud' name='cloud' type='text' value='" + htmlAttrEscape(cloudUrl) + "' placeholder='https://your-app.vercel.app'>"
                 "<label>Device Key (optional)</label>"
-                "<input id='dkey' name='dkey' type='password' value='" + htmlAttrEscape(deviceKey) + "' placeholder='Leave blank if none'>"
+                "<input id='dkey' name='dkey' type='password' placeholder='" + String(deviceKey.length() > 0 ? "Saved. Leave blank to keep it" : "Leave blank if none") + "'>"
                 "<button id='saveBtn' class='save' type='submit'>Save &amp; Connect</button>"
                 "</form>"
                 "<div id='resultBox' class='msg'></div>"
@@ -360,10 +360,12 @@ void handleWifiPortalPage() {
 }
 
 void handleWifiSave() {
+  // The page never shows a saved password or key, so a blank one means: keep it.
+  String oldSsid = savedSsid;
   if (server.hasArg("ssid")) { savedSsid = server.arg("ssid"); savedSsid.trim(); }
-  if (server.hasArg("pass")) { savedPass = server.arg("pass"); }
+  if (server.hasArg("pass") && (server.arg("pass").length() > 0 || savedSsid != oldSsid)) { savedPass = server.arg("pass"); }
   if (server.hasArg("cloud")) { cloudUrl = server.arg("cloud"); cloudUrl.trim(); while (cloudUrl.endsWith("/")) cloudUrl.remove(cloudUrl.length() - 1); }
-  if (server.hasArg("dkey")) { deviceKey = server.arg("dkey"); deviceKey.trim(); }
+  if (server.hasArg("dkey") && server.arg("dkey").length() > 0) { deviceKey = server.arg("dkey"); deviceKey.trim(); }
   prefs.putString("wifi_ssid", savedSsid);
   prefs.putString("wifi_pass", savedPass);
   prefs.putString("cloud_url", cloudUrl);

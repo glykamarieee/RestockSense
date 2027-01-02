@@ -244,7 +244,7 @@ async function pollSingleDispenser(id, skipRender = false) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), isCloud ? 5000 : 1500);
-      const res = await fetch(dataUrl, { cache: 'no-store', signal: ctrl.signal });
+      const res = await fetch(dataUrl, { cache: 'no-store', signal: ctrl.signal, ...(isCloud && staffPin() && { headers: { 'X-Staff-Pin': staffPin() } }) });
       clearTimeout(timer);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
@@ -941,6 +941,37 @@ async function fetchCloudLogs() {
   } catch {}
 }
 
+/** The PIN stays in this tab only, and goes only to this website. */
+const staffPin = () => sessionStorage.getItem('rs_pin') || '';
+let pinWaiting = null;
+
+function askPin(message) {
+  document.getElementById('pinLabel').textContent = message;
+  document.getElementById('pinInput').value = '';
+  document.getElementById('pinModal').hidden = false;
+  setTimeout(() => document.getElementById('pinInput').focus(), 60);
+  return new Promise(done => { pinWaiting?.(''); pinWaiting = done; });
+}
+
+function answerPin(value) {
+  document.getElementById('pinModal').hidden = true;
+  pinWaiting?.(value.trim());
+  pinWaiting = null;
+}
+
+/** Sends a command to this website, and asks for the staff PIN if it wants one. */
+async function staffPost(url, options = {}) {
+  const send = () => fetch(url, { ...options, method: 'POST', headers: { ...options.headers, ...(staffPin() && { 'X-Staff-Pin': staffPin() }) } });
+  let res = await send();
+  while (res.status === 401) {
+    const pin = await askPin(staffPin() ? 'That PIN was not right. Try again.' : 'Enter the staff PIN to do this');
+    if (!pin) { sessionStorage.removeItem('rs_pin'); return res; }
+    sessionStorage.setItem('rs_pin', pin);
+    res = await send();
+  }
+  return res;
+}
+
 async function markRestocked(id) {
   const d = dispensers.find(item => item.id === id);
   if (!d) return;
@@ -948,11 +979,8 @@ async function markRestocked(id) {
     d.simWeight = Math.max(d.bottleGrams, d.fullGrams);
   }
   const msg = `Staff confirmed refill (full dispenser weight: ${d.fullGrams} g).`;
-  addLog('restocked', d.name, msg);
-  toast(`${d.name} marked as restocked`);
   try {
-    await fetch('/api/restock', {
-      method: 'POST',
+    const res = await staffPost('/api/restock', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         dispenserName: d.name,
@@ -960,7 +988,14 @@ async function markRestocked(id) {
         message: msg
       })
     });
+    if (!res.ok) {
+      const answer = await res.json().catch(() => ({}));
+      toast(answer.message || 'The refill was not saved', 'err');
+      return;
+    }
   } catch {}
+  addLog('restocked', d.name, msg);
+  toast(`${d.name} marked as restocked`);
   pollSingleDispenser(id);
 }
 
@@ -994,7 +1029,7 @@ async function tareActiveDispenser() {
     const base = (d.url || '').trim().replace(/\/+$/, '');
     const isCloud = !base || base === window.location.origin || base === 'cloud';
     const tareUrl = isCloud ? '/api/tare' : (base + '/tare');
-    const res = await fetch(tareUrl, { method: 'POST' });
+    const res = await (isCloud ? staffPost(tareUrl) : fetch(tareUrl, { method: 'POST' }));
     const j = await res.json();
     msg.className = j.success ? 'notice ok' : 'notice err';
     msg.textContent = j.message || (j.success ? 'Scale tared.' : 'Tare failed.');
@@ -1037,7 +1072,7 @@ async function runCalTare() {
     const base = (d.url || '').trim().replace(/\/+$/, '');
     const isCloud = !base || base === window.location.origin || base === 'cloud';
     const tareUrl = isCloud ? '/api/tare' : (base + '/tare');
-    const res = await fetch(tareUrl, { method: 'POST' });
+    const res = await (isCloud ? staffPost(tareUrl) : fetch(tareUrl, { method: 'POST' }));
     const j = await res.json();
     msg.className = j.success ? 'notice ok' : 'notice err';
     msg.textContent = j.message || 'Done';
@@ -1075,7 +1110,7 @@ async function runCalibrate() {
     const calUrl = isCloud
       ? `/api/calibrate?grams=${encodeURIComponent(grams)}`
       : `${base}/calibrate?grams=${encodeURIComponent(grams)}`;
-    const res = await fetch(calUrl, { method: 'POST' });
+    const res = await (isCloud ? staffPost(calUrl) : fetch(calUrl, { method: 'POST' }));
     const j = await res.json();
     msg.className = j.success ? 'notice ok' : 'notice err';
     msg.textContent = j.message || (j.success ? 'Calibration saved!' : 'Calibration failed.');

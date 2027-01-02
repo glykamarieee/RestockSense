@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const { handleApi } = require('./lib/api');
 
+// The same headers Vercel sends, so both places are equally safe.
+const HEADERS = Object.fromEntries(require('./vercel.json').headers[0].headers.map(h => [h.key, h.value]));
+
 const PORT = process.env.PORT || 3000;
 const WEB_DIR = path.join(__dirname, 'web');
 
@@ -18,6 +21,7 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer(async (req, res) => {
+  for (const [key, value] of Object.entries(HEADERS)) res.setHeader(key, value);
   const reqPath = (req.url || '/').split('?')[0];
   const action = reqPath === '/health' ? 'health' : reqPath.match(/^\/api\/([a-z]+)$/)?.[1];
   if ((action || req.method === 'OPTIONS') && (await handleApi(action, req, res))) return;
@@ -25,7 +29,7 @@ const server = http.createServer(async (req, res) => {
   const safePath = path.normalize(reqPath === '/' ? '/index.html' : reqPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(WEB_DIR, safePath);
 
-  if (!filePath.startsWith(WEB_DIR)) {
+  if (filePath !== WEB_DIR && !filePath.startsWith(WEB_DIR + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;

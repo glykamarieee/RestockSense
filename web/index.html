@@ -437,6 +437,23 @@
     </div>
   </div>
 
+  <!-- Asked once, only when the server has a STAFF_PIN -->
+  <div class="modal-backdrop" id="pinModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+      <div class="modal-header">
+        <h2 id="pinTitle">Staff only.</h2>
+        <button class="icon-btn" onclick="answerPin('')" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <form onsubmit="event.preventDefault(); answerPin(document.getElementById('pinInput').value)">
+        <div class="field"><label for="pinInput" id="pinLabel">Staff PIN</label><input id="pinInput" type="password" autocomplete="off" required></div>
+        <div class="modal-actions">
+          <button type="button" class="btn-line" onclick="answerPin('')">Cancel</button>
+          <button type="submit" class="btn-ink">Continue</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
   <script src="app.js"></script>

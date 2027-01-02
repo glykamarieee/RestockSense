@@ -8,7 +8,9 @@
  *   HX711 SCK -> GPIO 33
  *
  * Wi-Fi Setup Portal (matches SafeDegrees flow):
- *   - On first boot (or if saved Wi-Fi fails), starts WPA2 hotspot "RestockSense" (password: "ppgs2026")
+ *   - On first boot (or if saved Wi-Fi fails), starts WPA2 hotspot "RestockSense"
+ *   - Each device makes its own hotspot password the first time. Read it in the Serial Monitor
+ *     (115200 baud) or send "HOTSPOT" over Serial, then write it on the device
  *   - Captive portal at http://192.168.4.1 (or http://restocksense.local/wifi when connected)
  *   - Hold onboard BOOT button (GPIO 0) for 3s, or send "RESET_WIFI" over Serial, to reset Wi-Fi
  */
@@ -29,7 +31,6 @@ const int WIFI_RESET_BTN_PIN = 0;  // Onboard BOOT button (hold 3s to reset Wi-F
 
 // ---------- Wi-Fi Portal Config ----------
 const char* AP_SSID   = "RestockSense";
-const char* AP_PASS   = "ppgs2026";
 const char* MDNS_NAME = "restocksense";
 
 WebServer server(80);
@@ -41,6 +42,7 @@ String savedSsid = "";
 String savedPass = "";
 String cloudUrl  = "";
 String deviceKey = "";
+String hotspotPass = "";
 bool isCaptivePortalActive = false;
 
 // ---------- Load Cell State ----------
@@ -135,15 +137,33 @@ void handleWifiScanJson() {
   sendJson(buildWifiScanJson());
 }
 
+/** This device's own hotspot password. Made once and kept, so it is never in the code. */
+void loadHotspotPassword() {
+  if (hotspotPass.length() >= 8) return;
+  hotspotPass = prefs.getString("ap_pass", "");
+  if (hotspotPass.length() >= 8) return;
+  // 32 letters and numbers that are hard to mix up, so every one is equally likely.
+  const char letters[] = "abcdefghjkmnpqrstuvwxyz23456789A";
+  hotspotPass = "";
+  for (int i = 0; i < 12; i++) hotspotPass += letters[esp_random() & 31];
+  prefs.putString("ap_pass", hotspotPass);
+}
+
+void printHotspotPassword() {
+  Serial.print("[WiFiManager] Hotspot password: "); Serial.println(hotspotPass);
+}
+
 void startCaptivePortalAp() {
-  WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(AP_SSID, AP_PASS);
+  WiFi.mode(WIFI_AP_STA);  // the radio has to be on for truly random numbers
+  loadHotspotPassword();
+  WiFi.softAP(AP_SSID, hotspotPass.c_str());
   WiFi.setTxPower(WIFI_POWER_15dBm);
   dnsServer.start(53, "*", WiFi.softAPIP());
   isCaptivePortalActive = true;
   Serial.println("\n==========================================");
   Serial.println("[WiFiManager] Setup Hotspot Active.");
   Serial.print("[WiFiManager] Connect phone to Wi-Fi: "); Serial.println(AP_SSID);
+  printHotspotPassword();
   Serial.print("[WiFiManager] Then open: http://"); Serial.println(WiFi.softAPIP());
   Serial.println("==========================================");
 }
@@ -210,6 +230,9 @@ void checkSerialCommands() {
   cmd.trim();
   if (cmd.equalsIgnoreCase("RESET_WIFI")) {
     clearSavedWifiAndStartPortal("Serial RESET_WIFI");
+  } else if (cmd.equalsIgnoreCase("HOTSPOT")) {
+    loadHotspotPassword();
+    printHotspotPassword();
   } else if (cmd.equalsIgnoreCase("TARE")) {
     if (scale.wait_ready_timeout(500)) {
       scale.tare(10);
